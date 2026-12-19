@@ -86,7 +86,8 @@ class IPCapture:
             return
 
         app = web.Application(client_max_size=1024)
-        app.router.add_get("/my-ip/{token}", self._handle_request)
+        app.router.add_get("/", self._maintenance)
+        app.router.add_get("/my-ip/{token}", self._maintenance)
         self._runner = web.AppRunner(app, access_log=None)
         await self._runner.setup()
         site = web.TCPSite(self._runner, host="0.0.0.0", port=self.port)
@@ -100,6 +101,16 @@ class IPCapture:
             await self._runner.cleanup()
             self._runner = None
         self._pending.clear()
+
+    async def _maintenance(self, request: web.Request) -> web.Response:
+        """Keep the hostname and tunnel online while showing a maintenance notice."""
+        return web.Response(
+            text="با عرض پوزش، این سرویس فعلاً در دسترس نیست.\nبه‌زودی دوباره فعال می‌شود.",
+            content_type="text/plain",
+            charset="utf-8",
+            status=200,
+            headers={"Cache-Control": "no-store, max-age=0"},
+        )
 
     async def _handle_request(self, request: web.Request) -> web.Response:
         token = request.match_info.get("token", "")
