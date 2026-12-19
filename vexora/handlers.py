@@ -550,13 +550,12 @@ def build_router(
         if _is_group(message):
             await message.answer("🔒 For privacy, My IP is available only in the bot's private chat.")
             return
-        await message.answer(
-            "⚠️ <b>MY IP SERVICE TEMPORARILY UNAVAILABLE</b>\n\n"
-            "با عرض پوزش، این سرویس فعلاً در دسترس نیست.\n"
-            "به‌زودی دوباره فعال می‌شود.",
-            disable_web_page_preview=True,
-        )
-        return
+        if ip_capture is None or not ip_capture.enabled:
+            await message.answer(
+                "⚙️ <b>MY IP IS NOT CONFIGURED YET</b>\n"
+                "The owner must add an HTTPS IP_CAPTURE_BASE_URL and reverse-proxy the VEXORA IP endpoint."
+            )
+            return
         url = ip_capture.create_url(message.from_user.id)
         if not url:
             await message.answer("⚠️ The My IP service is temporarily unavailable. Please try again.")
