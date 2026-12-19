@@ -166,9 +166,17 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         user = message.from_user
         await db.save_user(user.id, user.username, user.first_name)
         language = await db.get_language(user.id)
+        role = await db.get_role(user.id)
+        if role in {"owner", "admin"}:
+            await message.answer(
+                tr(language, "owner_title"),
+                reply_markup=owner_keyboard(role == "owner"),
+                disable_web_page_preview=True,
+            )
+            return
         await message.answer(
             tr(language, "welcome"),
-            reply_markup=main_keyboard(await _is_staff(db, user.id)),
+            reply_markup=main_keyboard(False),
             disable_web_page_preview=True,
         )
 
