@@ -1,0 +1,19 @@
+services:
+  vexora:
+    build: .
+    container_name: vexora-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DB_PATH: /data/vexora.db
+    volumes:
+      - ./data:/data
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
