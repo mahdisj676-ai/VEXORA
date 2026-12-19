@@ -3,9 +3,9 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 TEXT = {
     "fa": {
-        "welcome": "به <b>VEXORA</b> خوش آمدی.\n\nیک IP، دامنه یا لینک عمومی بفرست تا بررسی شود.\n\n<code>Network Intelligence • Secure Diagnostics</code>",
+        "welcome": "🛰 <b>VEXORA</b>\n<code>NETWORK INTELLIGENCE PLATFORM</code>\n\nبه پنل هوشمند بررسی شبکه خوش آمدی.\nبرای شروع، یکی از ماژول‌ها را انتخاب کن.",
         "choose_language": "زبان پنل را انتخاب کن / Choose your interface language",
-        "main": "🛰 <b>VEXORA CONTROL DECK</b>\n<code>NETWORK INTELLIGENCE • SECURE DIAGNOSTICS</code>\n\nیک هدف عمومی بفرست یا یکی از ابزارها را انتخاب کن.",
+        "main": "🛰 <b>VEXORA</b>  <code>CONTROL DECK</code>\n<code>NETWORK INTELLIGENCE • SECURE DIAGNOSTICS</code>\n\nپنل آماده است.\nیک ماژول را انتخاب کن یا IP عمومی، دامنه یا لینک بفرست.",
         "ask_ip": "آدرس IP عمومی را بفرست.",
         "ask_domain": "نام دامنه را بفرست؛ مثلاً example.com",
         "ask_url": "لینک HTTP یا HTTPS را بفرست.",
@@ -15,7 +15,7 @@ TEXT = {
         "error": "⚠️ بررسی انجام نشد: {error}",
         "not_allowed": "⛔ دسترسی به این ربات برای حساب شما محدود شده است.",
         "owner_only": "⛔ این بخش فقط برای مالک یا مدیر مجاز است.",
-        "owner_title": "👑 <b>VEXORA OWNER CONSOLE</b>\n<code>PRIVILEGED ACCESS • AUDIT ENABLED</code>\n\nعملیات مدیریتی را انتخاب کن.",
+        "owner_title": "👑 <b>VEXORA</b>  <code>OWNER CONSOLE</code>\n<code>PRIVILEGED ACCESS • AUDIT ACTIVE</code>\n\nپنل مدیریت آماده است.\nیک عملیات را انتخاب کن.",
         "admin_prompt": "شناسه عددی تلگرام کاربر را بفرست.\nبرای Mute: <code>USER_ID 2h reason</code> یا <code>USER_ID 1d reason</code>\nبرای اقدامات دیگر: <code>USER_ID reason</code>",
         "bad_user_id": "شناسه کاربر معتبر نیست. فقط عدد تلگرام را بفرست.",
         "staff_protected": "این کاربر مالک یا مدیر است؛ فقط مالک اصلی می‌تواند سطح دسترسی مدیر را تغییر دهد.",
@@ -27,9 +27,9 @@ TEXT = {
         "help": "📘 <b>راهنمای VEXORA</b>\n\n• IP: اطلاعات عمومی شبکه و ASN\n• Domain: رکوردهای عمومی DNS\n• URL: زنجیره ریدایرکت و وضعیت HTTP\n• Ping: تست کوتاه از همین سرور\n\nاسکن پورت یا دسترسی به شبکه خصوصی انجام نمی‌شود.",
     },
     "en": {
-        "welcome": "Welcome to <b>VEXORA</b>.\n\nSend a public IP, domain or URL to inspect it.\n\n<code>Network Intelligence • Secure Diagnostics</code>",
+        "welcome": "🛰 <b>VEXORA</b>\n<code>NETWORK INTELLIGENCE PLATFORM</code>\n\nWelcome to your network intelligence workspace.\nChoose a module to get started.",
         "choose_language": "Choose your interface language / زبان پنل را انتخاب کن",
-        "main": "🛰 <b>VEXORA CONTROL DECK</b>\n<code>NETWORK INTELLIGENCE • SECURE DIAGNOSTICS</code>\n\nSend a public target or choose a tool.",
+        "main": "🛰 <b>VEXORA</b>  <code>CONTROL DECK</code>\n<code>NETWORK INTELLIGENCE • SECURE DIAGNOSTICS</code>\n\nAll systems ready.\nChoose a module or send a public IP, domain or URL.",
         "ask_ip": "Send a public IP address.",
         "ask_domain": "Send a domain name, for example example.com",
         "ask_url": "Send an HTTP or HTTPS URL.",
@@ -39,7 +39,7 @@ TEXT = {
         "error": "⚠️ Lookup failed: {error}",
         "not_allowed": "⛔ Your access to this bot is restricted.",
         "owner_only": "⛔ This area is for authorized owners and staff only.",
-        "owner_title": "👑 <b>VEXORA OWNER CONSOLE</b>\n<code>PRIVILEGED ACCESS • AUDIT ENABLED</code>\n\nChoose an administrative action.",
+        "owner_title": "👑 <b>VEXORA</b>  <code>OWNER CONSOLE</code>\n<code>PRIVILEGED ACCESS • AUDIT ACTIVE</code>\n\nControl center ready.\nSelect an administrative action.",
         "admin_prompt": "Send the user's numeric Telegram ID.\nFor Mute: <code>USER_ID 2h reason</code> or <code>USER_ID 1d reason</code>\nOther actions: <code>USER_ID reason</code>",
         "bad_user_id": "Invalid user ID. Send a numeric Telegram ID.",
         "staff_protected": "This user is an owner or staff member. Only the primary owner can change staff access.",
@@ -51,9 +51,9 @@ TEXT = {
         "help": "📘 <b>VEXORA guide</b>\n\n• IP: public network and ASN information\n• Domain: public DNS records\n• URL: redirect chain and HTTP status\n• Ping: short test from this host\n\nNo port scanning or private-network access is performed.",
     },
     "mix": {
-        "welcome": "Welcome to <b>VEXORA</b> 👋\n\nIP، Domain یا URL عمومی بفرست تا Analyze شود.\n<code>Network Intelligence • Secure Diagnostics</code>",
+        "welcome": "🛰 <b>VEXORA</b> 👋\n<code>NETWORK INTELLIGENCE PLATFORM</code>\n\nبه فضای هوشمند شبکه خوش آمدی.\nیک ماژول را برای شروع انتخاب کن.",
         "choose_language": "Choose language / زبان پنل را انتخاب کن",
-        "main": "🛰 <b>VEXORA CONTROL DECK</b>\n<code>NETWORK INTELLIGENCE • SECURE DIAGNOSTICS</code>\n\nIP / Domain / URL بفرست یا یک Tool انتخاب کن.",
+        "main": "🛰 <b>VEXORA</b>  <code>CONTROL DECK</code>\n<code>NETWORK INTELLIGENCE • SECURE DIAGNOSTICS</code>\n\nپنل آماده است؛ یک Tool انتخاب کن یا IP / Domain / URL بفرست.",
         "ask_ip": "Send a public IP / آدرس IP عمومی را بفرست.",
         "ask_domain": "Send a domain مثل example.com",
         "ask_url": "Send an HTTP/HTTPS link.",
@@ -63,7 +63,7 @@ TEXT = {
         "error": "⚠️ Error / خطا: {error}",
         "not_allowed": "⛔ دسترسی حساب شما به ربات محدود شده است.",
         "owner_only": "⛔ Owner / Admin access required.",
-        "owner_title": "👑 <b>VEXORA OWNER CONSOLE</b>\n<code>PRIVILEGED ACCESS • AUDIT ENABLED</code>\n\nیک Admin Action انتخاب کن.",
+        "owner_title": "👑 <b>VEXORA</b>  <code>OWNER CONSOLE</code>\n<code>PRIVILEGED ACCESS • AUDIT ACTIVE</code>\n\nپنل مدیریت آماده است؛ یک Admin Action انتخاب کن.",
         "admin_prompt": "Numeric Telegram user ID را بفرست.\nبرای Mute: <code>USER_ID 2h reason</code>\nبرای بقیه: <code>USER_ID reason</code>",
         "bad_user_id": "Invalid Telegram ID؛ فقط عدد بفرست.",
         "staff_protected": "این حساب Staff است؛ فقط Primary Owner می‌تواند دسترسی مدیر را تغییر دهد.",
@@ -93,14 +93,14 @@ def language_keyboard():
 
 def main_keyboard(is_staff: bool = False):
     builder = InlineKeyboardBuilder()
-    builder.button(text="🌐 IP LOOKUP", callback_data="tool:ip", style="primary")
+    builder.button(text="🌐 IP INTELLIGENCE", callback_data="tool:ip", style="primary")
     builder.button(text="🧬 DOMAIN INTEL", callback_data="tool:domain", style="success")
     builder.button(text="🔗 URL TRACE", callback_data="tool:url", style="primary")
     builder.button(text="📡 PING TEST", callback_data="tool:ping", style="success")
     builder.button(text="🌍 LANGUAGE", callback_data="tool:language", style="primary")
     if is_staff:
         builder.button(text="👑 OWNER CONSOLE", callback_data="owner:panel", style="primary")
-    builder.adjust(2, 2, 1, 1)
+    builder.adjust(2, 2, 2)
     return builder.as_markup()
 
 
