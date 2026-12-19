@@ -786,7 +786,7 @@ def build_router(
 
         if data == "gmenu:home":
             await state.clear()
-            await callback.message.edit_text(
+            await callback.message.answer(
                 tr(language, "main"),
                 reply_markup=group_main_keyboard(),
                 disable_web_page_preview=True,
@@ -803,12 +803,12 @@ def build_router(
                 "utilities": "utilities_menu",
             }
             if category not in category_text:
-                await callback.message.edit_text(
+                await callback.message.answer(
                     tr(language, "main"),
                     reply_markup=group_main_keyboard(),
                 )
                 return
-            await callback.message.edit_text(
+            await callback.message.answer(
                 tr(language, category_text[category]),
                 reply_markup=group_category_keyboard(category),
                 disable_web_page_preview=True,
@@ -821,7 +821,7 @@ def build_router(
                 return
             await db.set_language(user_id, selected_language)
             await state.clear()
-            await callback.message.edit_text(
+            await callback.message.answer(
                 tr(selected_language, "main"),
                 reply_markup=group_main_keyboard(),
             )
@@ -830,20 +830,20 @@ def build_router(
         if data.startswith("gtool:"):
             tool = data.split(":", 1)[1]
             if tool == "language":
-                await callback.message.edit_text(
+                await callback.message.answer(
                     tr(language, "choose_language"),
                     reply_markup=group_language_keyboard(),
                 )
                 return
             if tool == "help":
-                await callback.message.edit_text(
+                await callback.message.answer(
                     tr(language, "help"),
                     reply_markup=group_main_keyboard(),
                     disable_web_page_preview=True,
                 )
                 return
             if tool == "about":
-                await callback.message.edit_text(
+                await callback.message.answer(
                     tr(language, "about"),
                     reply_markup=group_main_keyboard(),
                     disable_web_page_preview=True,
@@ -857,8 +857,8 @@ def build_router(
             await state.set_state(TargetFlow.wait_target)
             await state.update_data(lookup_kind=kind, menu_category=category)
             prompt = tr(language, prompt_key)
-            prompt += "\\n\\n↪️ Reply to this message with the target."
-            await callback.message.edit_text(
+            prompt += "\n\n↪️ Reply to this message with the target."
+            await callback.message.answer(
                 prompt,
                 reply_markup=group_category_keyboard(category),
                 disable_web_page_preview=True,
