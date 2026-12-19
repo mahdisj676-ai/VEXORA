@@ -56,6 +56,10 @@ class Database:
                 message_id INTEGER NOT NULL,
                 updated_at REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS user_starts (
+                user_id INTEGER PRIMARY KEY,
+                started_at REAL NOT NULL
+            );
             """
         )
         await self.conn.commit()
@@ -82,6 +86,15 @@ class Database:
         cursor = await self._db().execute("SELECT * FROM users WHERE user_id=?", (user_id,))
         row = await cursor.fetchone()
         return dict(row) if row else None
+
+    async def register_start(self, user_id: int) -> bool:
+        """Return True only for the first /start event recorded for a user."""
+        cursor = await self._db().execute(
+            "INSERT OR IGNORE INTO user_starts(user_id,started_at) VALUES(?,?)",
+            (user_id, time.time()),
+        )
+        await self._db().commit()
+        return cursor.rowcount == 1
 
     async def get_panel_message_id(self, user_id: int) -> int | None:
         cursor = await self._db().execute(
