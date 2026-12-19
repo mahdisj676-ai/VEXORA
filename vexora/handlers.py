@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html
 import logging
+import time
 from datetime import datetime, timezone
 
 from aiogram import BaseMiddleware, F, Router
@@ -17,6 +18,17 @@ from vexora.services import domain_lookup, ip_lookup, ping_test, url_trace
 from vexora.ui import language_keyboard, main_keyboard, owner_keyboard, tr
 
 log = logging.getLogger("vexora.handlers")
+_last_lookup_at: dict[int, float] = {}
+
+
+async def _lookup_cooldown(message: Message) -> bool:
+    now = time.monotonic()
+    previous = _last_lookup_at.get(message.from_user.id, 0.0)
+    if now - previous < 2.5:
+        await message.answer("⏳ Please wait a moment before the next network request.")
+        return True
+    _last_lookup_at[message.from_user.id] = now
+    return False
 
 
 class LookupFlow(StatesGroup):
@@ -74,6 +86,8 @@ async def _show_home(message: Message, db: Database, user_id: int) -> None:
 
 
 async def _perform_lookup(message: Message, target: str, db: Database, kind: str | None = None) -> None:
+    if await _lookup_cooldown(message):
+        return
     language = await db.get_language(message.from_user.id)
     detected = kind or classify_target(target)
     status = await message.answer(tr(language, "working"))
@@ -271,6 +285,23 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         await callback.answer()
         await callback.message.answer("\n".join(lines), reply_markup=owner_keyboard(role == "owner"))
 
+    @router.callback_query(F.data == "owner:staff")
+    async def owner_staff(callback: CallbackQuery):
+        role = await db.get_role(callback.from_user.id)
+        language = await db.get_language(callback.from_user.id)
+        if role not in {"owner", "admin"}:
+            await callback.answer(tr(language, "owner_only"), show_alert=True)
+            return
+        staff = await db.staff_list()
+        lines = ["🛡 <b>VEXORA STAFF DIRECTORY</b>"]
+        if not staff:
+            lines.append("No additional admins have been granted access.")
+        for item in staff:
+            username = "@" + item["username"] if item["username"] else "not linked yet"
+            lines.append(f"• <code>{item['user_id']}</code> — {_safe(username)} · {_safe(item['first_name'] or 'Unknown')}")
+        await callback.answer()
+        await callback.message.answer("\\n".join(lines), reply_markup=owner_keyboard(role == "owner"))
+
     @router.callback_query(F.data == "owner:logs")
     async def owner_logs(callback: CallbackQuery):
         role = await db.get_role(callback.from_user.id)
@@ -412,6 +443,8 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
 
     @router.message(PingFlow.wait_target)
     async def ping_message(message: Message, state: FSMContext):
+        if await _lookup_cooldown(message):
+            return
         target = (message.text or "").strip()
         await state.clear()
         language = await db.get_language(message.from_user.id)
