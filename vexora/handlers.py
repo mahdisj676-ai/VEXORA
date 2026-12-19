@@ -103,7 +103,7 @@ def _is_group(message: Message) -> bool:
 def _is_bot_mentioned(text: str, username: str | None) -> bool:
     if not username:
         return False
-    pattern = rf"(?<![\\w])@{re.escape(username)}(?![\\w])"
+    pattern = rf"(?<![A-Za-z0-9_])@{re.escape(username)}(?![A-Za-z0-9_])"
     return re.search(pattern, text or "", re.IGNORECASE) is not None
 
 
@@ -742,7 +742,7 @@ def build_router(
     async def group_bot_mention(message: Message, state: FSMContext):
         text = message.text or ""
         mention_pattern = re.compile(
-            rf"(?<![\\w])@{re.escape(bot_username or '')}(?![\\w])",
+            rf"(?<![A-Za-z0-9_])@{re.escape(bot_username or '')}(?![A-Za-z0-9_])",
             re.IGNORECASE,
         )
         match = mention_pattern.search(text)
