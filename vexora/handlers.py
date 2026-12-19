@@ -71,6 +71,23 @@ def _format_timestamp(value: float | None) -> str:
     return datetime.fromtimestamp(value, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
+def _owner_start_notification(user, registered_users: int) -> str:
+    full_name = " ".join(
+        part for part in (user.first_name, getattr(user, "last_name", None)) if part
+    ).strip() or "Unknown"
+    username = f"@{user.username}" if user.username else "Not set"
+    joined_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    return (
+        "🆕 <b>NEW USER STARTED VEXORA</b>\\n"
+        "━━━━━━━━━━━━━━━━━━\\n"
+        f"👤 <b>Name:</b> <a href=\"tg://user?id={user.id}\">{_safe(full_name)}</a>\\n"
+        f"🔗 <b>Username:</b> <code>{_safe(username)}</code>\\n"
+        f"🆔 <b>Telegram ID:</b> <code>{user.id}</code>\\n"
+        f"🕒 <b>First start:</b> <code>{joined_at}</code>\\n"
+        f"👥 <b>Total registered users:</b> <code>{registered_users}</code>"
+    )
+
+
 async def _is_staff(db: Database, user_id: int) -> bool:
     return await db.get_role(user_id) in {"owner", "admin"}
 
@@ -493,6 +510,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         await state.clear()
         user = message.from_user
         await db.save_user(user.id, user.username, user.first_name)
+        is_first_start = await db.register_start(user.id)
         language = await db.get_language(user.id)
         staff = await _is_staff(db, user.id)
         await message.answer(
@@ -500,6 +518,27 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
             reply_markup=main_keyboard(staff),
             disable_web_page_preview=True,
         )
+
+        # Notify every configured owner once per unique Telegram account.
+        if is_first_start:
+            try:
+                counts = await db.counts()
+                notice = _owner_start_notification(user, counts["users"])
+                for owner_id in owner_ids:
+                    try:
+                        await message.bot.send_message(
+                            owner_id,
+                            notice,
+                            disable_web_page_preview=True,
+                        )
+                    except Exception as exc:
+                        log.warning(
+                            "Could not deliver new-user notification to owner %s (%s)",
+                            owner_id,
+                            type(exc).__name__,
+                        )
+            except Exception:
+                log.exception("Failed to prepare owner notification for new user %s", user.id)
 
     @router.message(Command("id"))
     async def id_command(message: Message):
