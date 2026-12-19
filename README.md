@@ -73,6 +73,27 @@ For manual setup, copy `.env.example` to `.env`, fill `BOT_TOKEN` and `OWNER_IDS
 - `OWNER_IDS`: comma-separated numeric Telegram user IDs. At least one owner is required.
 - `DB_PATH`: SQLite database path; defaults to `/data/vexora.db`.
 - `LOG_LEVEL`: `INFO` by default.
+- `IP_CAPTURE_BASE_URL`: optional public HTTPS base URL for the consent-based My IP endpoint. Leave empty to disable it.
+- `IP_CAPTURE_PORT`: container listener port for My IP; defaults to `8080`.
+- `IP_CAPTURE_HOST_PORT`: localhost host port for the reverse proxy; defaults to `18080`.
+- `IP_CAPTURE_TRUST_PROXY`: set to `true` only when a trusted reverse proxy overwrites `X-Real-IP`.
+
+### My IP setup (optional)
+
+My IP is available only in private chats. The user explicitly taps a one-time button; the endpoint reads the public IP of that browser request, sends it only to that user's Telegram chat, stores no IP address, and redirects back to the bot. Telegram itself does not expose a user's device IP to bots.
+
+For this feature, configure a DNS name such as `ip.your-domain.example` with a valid HTTPS certificate, then set `IP_CAPTURE_BASE_URL=https://ip.your-domain.example` and `IP_CAPTURE_TRUST_PROXY=true` in `.env`. Configure your HTTPS reverse proxy to forward the `/my-ip/` path to `http://127.0.0.1:18080` and overwrite the client address header:
+
+```nginx
+location /my-ip/ {
+    proxy_pass http://127.0.0.1:18080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+}
+```
+
+Do not expose host port 18080 publicly. It is bound to localhost so only the local reverse proxy can reach it. After changing `.env`, rebuild the container.
 
 ## Security and privacy
 
@@ -80,5 +101,6 @@ For manual setup, copy `.env.example` to `.env`, fill `BOT_TOKEN` and `OWNER_IDS
 - URL inspection follows a limited redirect chain and validates each destination.
 - RDAP output excludes personal registrant contact fields.
 - Lookup targets are not stored in the database. User IDs, moderation restrictions and audit records are stored locally.
+- My IP requests use short-lived, one-time tokens. The detected public IP is sent only to the requesting user's private chat and is not stored by VEXORA.
 - The container runs as a non-root user with a read-only root filesystem and a persistent database volume.
 - Keep `.env` private, restrict server access and back up `./data`.
