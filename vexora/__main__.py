@@ -10,6 +10,7 @@ from aiogram.types import BotCommand
 from config import settings
 from vexora.db import Database
 from vexora.handlers import build_router
+from vexora.ip_capture import IPCapture
 
 
 async def main() -> None:
@@ -31,16 +32,30 @@ async def main() -> None:
         BotCommand(command="owner", description="Open owner / staff console"),
         BotCommand(command="cancel", description="Cancel current input and return to menu"),
         BotCommand(command="menu", description="Open VEXORA menu in this chat"),
+        BotCommand(command="myip", description="Show your public IP address"),
     ])
 
     dp = Dispatcher(storage=MemoryStorage())
     bot_identity = await bot.get_me()
-    dp.include_router(build_router(db, settings.owner_ids, bot_username=bot_identity.username))
+    ip_capture = IPCapture(
+        bot=bot,
+        base_url=settings.ip_capture_base_url,
+        port=settings.ip_capture_port,
+        trust_proxy=settings.ip_capture_trust_proxy,
+    )
+    await ip_capture.start(bot_identity.username)
+    dp.include_router(build_router(
+        db,
+        settings.owner_ids,
+        bot_username=bot_identity.username,
+        ip_capture=ip_capture,
+    ))
 
     try:
         logging.getLogger("vexora").info("VEXORA is starting")
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
+        await ip_capture.close()
         await bot.session.close()
         await db.close()
 
