@@ -28,6 +28,7 @@ def test_domain_normalization():
 
 def test_url_policy():
     assert normalize_public_url("example.com").startswith("https://")
+    assert normalize_public_url("https://[2606:4700:4700::1111]/").startswith("https://[2606:4700:4700::1111]")
     with pytest.raises(ValueError):
         normalize_public_url("http://127.0.0.1")
     with pytest.raises(ValueError):
