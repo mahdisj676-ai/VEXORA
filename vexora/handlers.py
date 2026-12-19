@@ -37,6 +37,7 @@ from vexora.ui import (
     SECURITY_LABELS,
     category_keyboard,
     group_category_keyboard,
+    group_language_keyboard,
     group_main_keyboard,
     language_keyboard,
     main_keyboard,
@@ -185,6 +186,20 @@ ALL_MENU_BUTTONS = (
     | set(OWNER_LABELS.values())
     | {"ℹ️ ABOUT"}
 )
+
+
+GROUP_TOOL_ACTIONS = {
+    "ip": ("ip", "ask_ip", "lookup"),
+    "domain": ("domain", "ask_domain", "lookup"),
+    "url": ("url", "ask_url", "lookup"),
+    "rdap": ("rdap", "ask_rdap", "lookup"),
+    "ping": ("ping", "ask_ping", "connectivity"),
+    "reverse": ("reverse", "ask_reverse", "connectivity"),
+    "status": ("status", "ask_status", "connectivity"),
+    "headers": ("headers", "ask_headers", "security"),
+    "tls": ("tls", "ask_tls", "security"),
+    "mail": ("mail", "ask_mail", "security"),
+}
 
 
 def _loading_text(frame: int, elapsed: int) -> str:
@@ -528,16 +543,17 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         is_first_start = await db.register_start(user.id)
         language = await db.get_language(user.id)
         staff = await _is_staff(db, user.id)
+        welcome_text = tr(language, "main") if staff else tr(language, "welcome")
+        if _is_group(message):
+            welcome_text += (
+                "\n\n👋 Call me with @VEXORAll_bot or /menu. "
+                "The tools will open here without adding a keyboard to the chat."
+            )
         await message.answer(
-            tr(language, "main") if staff else tr(language, "welcome"),
+            welcome_text,
             reply_markup=_main_menu_markup(message, staff),
             disable_web_page_preview=True,
         )
-        if _is_group(message):
-            await message.answer(
-                "👋 To use VEXORA in this group, mention @VEXORAll_bot or send /menu. "
-                "The menu appears only inside this message; no chat-bottom keyboard is added."
-            )
 
         # Notify every configured owner once per unique Telegram account.
         if is_first_start:
@@ -572,7 +588,10 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         await state.clear()
         language = await db.get_language(message.from_user.id)
         if _is_group(message):
-            await message.answer(tr(language, "main"), reply_markup=group_main_keyboard())
+            await message.answer(
+                tr(language, "main") + "\n\nChoose a VEXORA category below.",
+                reply_markup=group_main_keyboard(),
+            )
         else:
             await message.answer(
                 tr(language, "main"),
@@ -708,6 +727,143 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
                 tr(language, "admin_prompt"),
                 reply_markup=owner_keyboard(is_owner),
             )
+
+    @router.message(
+        F.chat.type.in_({ChatType.GROUP, ChatType.SUPERGROUP}),
+        F.text,
+    )
+    async def group_bot_mention(message: Message, state: FSMContext):
+        text = message.text or ""
+        me = await message.bot.get_me()
+        username = me.username
+        if not username:
+            return
+        mention_pattern = re.compile(rf"(?<![\\w])@{re.escape(username)}(?![\\w])", re.IGNORECASE)
+        match = mention_pattern.search(text)
+        if not match:
+            return
+
+        await db.save_user(
+            message.from_user.id,
+            message.from_user.username,
+            message.from_user.first_name,
+        )
+        remainder = (text[:match.start()] + " " + text[match.end():]).strip()
+        args = remainder.split()
+        if args:
+            candidate = args[-1].strip(" ,:;")
+            detected = classify_target(candidate)
+            if detected in {"ip", "domain", "url"}:
+                await state.clear()
+                await _perform_lookup(
+                    message,
+                    candidate,
+                    db,
+                    kind=detected,
+                    reply_markup=group_main_keyboard(),
+                )
+                return
+
+        await state.clear()
+        language = await db.get_language(message.from_user.id)
+        await message.answer(
+            tr(language, "main") + "\\n\\n👋 Select a tool below. "
+            "Then reply to the bot's prompt with the IP, domain or URL.",
+            reply_markup=group_main_keyboard(),
+            disable_web_page_preview=True,
+        )
+
+    @router.callback_query(F.data.startswith("g"))
+    async def group_inline_menu(callback: CallbackQuery, state: FSMContext):
+        if not callback.message or callback.message.chat.type not in {ChatType.GROUP, ChatType.SUPERGROUP}:
+            await callback.answer("This group menu is not available here.", show_alert=True)
+            return
+
+        data = callback.data or ""
+        user_id = callback.from_user.id
+        language = await db.get_language(user_id)
+        await callback.answer()
+
+        if data == "gmenu:home":
+            await state.clear()
+            await callback.message.edit_text(
+                tr(language, "main"),
+                reply_markup=group_main_keyboard(),
+                disable_web_page_preview=True,
+            )
+            return
+
+        if data.startswith("gcat:"):
+            await state.clear()
+            category = data.split(":", 1)[1]
+            category_text = {
+                "lookup": "lookup_menu",
+                "connectivity": "connectivity_menu",
+                "security": "security_menu",
+                "utilities": "utilities_menu",
+            }
+            if category not in category_text:
+                await callback.message.edit_text(
+                    tr(language, "main"),
+                    reply_markup=group_main_keyboard(),
+                )
+                return
+            await callback.message.edit_text(
+                tr(language, category_text[category]),
+                reply_markup=group_category_keyboard(category),
+                disable_web_page_preview=True,
+            )
+            return
+
+        if data.startswith("glang:"):
+            selected_language = data.split(":", 1)[1]
+            if selected_language not in {"fa", "en", "mix"}:
+                return
+            await db.set_language(user_id, selected_language)
+            await state.clear()
+            await callback.message.edit_text(
+                tr(selected_language, "main"),
+                reply_markup=group_main_keyboard(),
+            )
+            return
+
+        if data.startswith("gtool:"):
+            tool = data.split(":", 1)[1]
+            if tool == "language":
+                await callback.message.edit_text(
+                    tr(language, "choose_language"),
+                    reply_markup=group_language_keyboard(),
+                )
+                return
+            if tool == "help":
+                await callback.message.edit_text(
+                    tr(language, "help"),
+                    reply_markup=group_main_keyboard(),
+                    disable_web_page_preview=True,
+                )
+                return
+            if tool == "about":
+                await callback.message.edit_text(
+                    tr(language, "about"),
+                    reply_markup=group_main_keyboard(),
+                    disable_web_page_preview=True,
+                )
+                return
+            action = GROUP_TOOL_ACTIONS.get(tool)
+            if not action:
+                return
+            kind, prompt_key, category = action
+            await state.clear()
+            await state.set_state(TargetFlow.wait_target)
+            await state.update_data(lookup_kind=kind, menu_category=category)
+            prompt = tr(language, prompt_key)
+            prompt += "\\n\\n↪️ Reply to this message with the target."
+            await callback.message.edit_text(
+                prompt,
+                reply_markup=group_category_keyboard(category),
+                disable_web_page_preview=True,
+            )
+            return
 
     @router.message(AdminFlow.wait_target)
     async def moderation_apply(message: Message, state: FSMContext):
