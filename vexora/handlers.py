@@ -1,0 +1,465 @@
+from __future__ import annotations
+
+import html
+import logging
+import time
+from datetime import datetime, timezone
+
+from aiogram import BaseMiddleware, F, Router
+from aiogram.enums import ChatType
+from aiogram.filters import Command, CommandStart
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, Message
+
+from vexora.db import Database
+from vexora.security import classify_target, parse_duration
+from vexora.services import domain_lookup, ip_lookup, ping_test, url_trace
+from vexora.ui import language_keyboard, main_keyboard, owner_keyboard, tr
+
+log = logging.getLogger("vexora.handlers")
+
+
+class LookupFlow(StatesGroup):
+    wait_target = State()
+
+
+class PingFlow(StatesGroup):
+    wait_target = State()
+
+
+class AdminFlow(StatesGroup):
+    wait_target = State()
+
+
+class RestrictionMiddleware(BaseMiddleware):
+    def __init__(self, db: Database):
+        self.db = db
+
+    async def __call__(self, handler, event, data):
+        user = data.get("event_from_user")
+        chat = data.get("event_chat")
+        if user and chat and chat.type == ChatType.PRIVATE:
+            restriction = await self.db.get_restriction(user.id)
+            if restriction:
+                if restriction["action"] in {"ban", "kick"}:
+                    message = "Access to VEXORA has been revoked. Contact the bot owner if you believe this is an error."
+                    if isinstance(event, Message):
+                        await event.answer("⛔ " + message)
+                    elif isinstance(event, CallbackQuery):
+                        await event.answer("⛔ Access revoked", show_alert=True)
+                    return None
+                if restriction["action"] == "mute":
+                    return None
+        return await handler(event, data)
+
+
+def _yes_no(value) -> str:
+    if value is None:
+        return "Unknown"
+    return "Yes" if value else "No"
+
+
+def _safe(value) -> str:
+    return html.escape(str(value if value not in (None, "") else "Unknown"))
+
+
+async def _is_staff(db: Database, user_id: int) -> bool:
+    return await db.get_role(user_id) in {"owner", "admin"}
+
+
+async def _show_home(message: Message, db: Database, user_id: int) -> None:
+    language = await db.get_language(user_id)
+    staff = await _is_staff(db, user_id)
+    await message.answer(tr(language, "main"), reply_markup=main_keyboard(staff))
+
+
+async def _perform_lookup(message: Message, target: str, db: Database, kind: str | None = None) -> None:
+    language = await db.get_language(message.from_user.id)
+    detected = kind or classify_target(target)
+    status = await message.answer(tr(language, "working"))
+    try:
+        if detected == "ip":
+            result = await ip_lookup(target)
+            lines = [
+                "🌐 <b>VEXORA • IP INTELLIGENCE</b>",
+                f"📍 <b>IP:</b> <code>{_safe(result['ip'])}</code> ({_safe(result['version'])})",
+                f"🌍 <b>Location:</b> {_safe(result['city'])}, {_safe(result['region'])}, {_safe(result['country'])}",
+                f"🧭 <b>Continent:</b> {_safe(result['continent'])}",
+                f"🕒 <b>Timezone:</b> {_safe(result['timezone'])}",
+                f"🏢 <b>ISP:</b> {_safe(result['isp'])}",
+                f"🏷 <b>Organization:</b> {_safe(result['org'])}",
+                f"🔢 <b>ASN:</b> {_safe(result['asn'])}",
+                "",
+                "<b>Risk indicators (provider data):</b>",
+                f"VPN: {_yes_no(result['vpn'])}  •  Proxy: {_yes_no(result['proxy'])}",
+                f"Tor: {_yes_no(result['tor'])}  •  Hosting: {_yes_no(result['hosting'])}",
+                "",
+                "<i>Geolocation is approximate and provider-dependent.</i>",
+            ]
+            if result.get("latitude") is not None and result.get("longitude") is not None:
+                lines.insert(4, f"🗺 <b>Coordinates:</b> <code>{_safe(result['latitude'])}, {_safe(result['longitude'])}</code>")
+            text = "\n".join(lines)
+        elif detected == "domain":
+            domain = target.strip()
+            result = await domain_lookup(domain)
+            lines = [f"🧬 <b>VEXORA • DOMAIN INTELLIGENCE</b>", f"🎯 <code>{_safe(domain)}</code>"]
+            for record_type, values in result.items():
+                if values:
+                    lines.append(f"\n<b>{record_type}</b>")
+                    for value in values[:5]:
+                        lines.append(f"• <code>{_safe(value[:190])}</code>")
+            text = "\n".join(lines)
+        elif detected == "url":
+            result = await url_trace(target)
+            lines = [
+                "🔗 <b>VEXORA • URL TRACE</b>",
+                f"✅ <b>HTTP:</b> <code>{_safe(result['status'])}</code>",
+                f"🏁 <b>Final URL:</b> <code>{_safe(result['final_url'])}</code>",
+                f"📄 <b>Page title:</b> {_safe(result['title'])}",
+                f"📦 <b>Content-Type:</b> {_safe(result['content_type'])}",
+                f"🖥 <b>Server:</b> {_safe(result['server'])}",
+                "",
+                "<b>Redirect chain:</b>",
+            ]
+            for index, hop in enumerate(result["chain"], start=1):
+                lines.append(f"{index}. <code>{_safe(hop['status'])}</code> {_safe(hop['url'])}")
+            lines.append("\n<i>Only public HTTP/HTTPS destinations are requested. Internal network addresses are blocked.</i>")
+            text = "\n".join(lines)
+        else:
+            await status.edit_text(tr(language, "invalid"), reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
+            return
+        await status.edit_text(text, reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)), disable_web_page_preview=True)
+    except Exception as exc:
+        log.warning("Lookup failed for type %s: %s", detected, exc)
+        msg = tr(language, "error", error=_safe(str(exc)[:220]))
+        await status.edit_text(msg, reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
+
+
+def _format_timestamp(value: float | None) -> str:
+    if value is None:
+        return "Permanent"
+    return datetime.fromtimestamp(value, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
+    router = Router(name="vexora")
+    router.message.middleware(RestrictionMiddleware(db))
+    router.callback_query.middleware(RestrictionMiddleware(db))
+
+    @router.message(CommandStart())
+    async def start(message: Message, state: FSMContext):
+        await state.clear()
+        user = message.from_user
+        await db.save_user(user.id, user.username, user.first_name)
+        language = await db.get_language(user.id)
+        if language == "mix":
+            await message.answer(tr(language, "choose_language"), reply_markup=language_keyboard())
+            return
+        await message.answer(
+            tr(language, "welcome"),
+            reply_markup=main_keyboard(await _is_staff(db, user.id)),
+            disable_web_page_preview=True,
+        )
+
+    @router.message(Command("help"))
+    async def help_command(message: Message):
+        language = await db.get_language(message.from_user.id)
+        await message.answer(tr(language, "help"), reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
+
+    @router.message(Command("owner"))
+    async def owner_command(message: Message, state: FSMContext):
+        role = await db.get_role(message.from_user.id)
+        language = await db.get_language(message.from_user.id)
+        if role not in {"owner", "admin"}:
+            await message.answer(tr(language, "owner_only"))
+            return
+        await state.clear()
+        await message.answer(tr(language, "owner_title"), reply_markup=owner_keyboard(role == "owner"))
+
+    @router.callback_query(F.data.startswith("lang:"))
+    async def language_callback(callback: CallbackQuery):
+        language = callback.data.split(":", 1)[1]
+        await db.set_language(callback.from_user.id, language)
+        await callback.answer("Language updated")
+        await callback.message.answer(
+            tr(language, "welcome"),
+            reply_markup=main_keyboard(await _is_staff(db, callback.from_user.id)),
+            disable_web_page_preview=True,
+        )
+
+    @router.callback_query(F.data == "tool:language")
+    async def language_menu(callback: CallbackQuery):
+        await callback.answer()
+        await callback.message.answer(
+            tr(await db.get_language(callback.from_user.id), "choose_language"),
+            reply_markup=language_keyboard(),
+        )
+
+    @router.callback_query(F.data == "tool:home")
+    async def home_callback(callback: CallbackQuery, state: FSMContext):
+        await state.clear()
+        await callback.answer()
+        await callback.message.answer(
+            tr(await db.get_language(callback.from_user.id), "main"),
+            reply_markup=main_keyboard(await _is_staff(db, callback.from_user.id)),
+        )
+
+    @router.callback_query(F.data.startswith("tool:"))
+    async def tool_callback(callback: CallbackQuery, state: FSMContext):
+        tool = callback.data.split(":", 1)[1]
+        language = await db.get_language(callback.from_user.id)
+        await callback.answer()
+        if tool == "ping":
+            await state.set_state(PingFlow.wait_target)
+            await callback.message.answer(tr(language, "ask_ping"))
+            return
+        if tool not in {"ip", "domain", "url"}:
+            return
+        await state.set_state(LookupFlow.wait_target)
+        prompt_key = {"ip": "ask_ip", "domain": "ask_domain", "url": "ask_url"}[tool]
+        await state.update_data(lookup_kind=tool)
+        await callback.message.answer(tr(language, prompt_key))
+
+    @router.callback_query(F.data == "owner:panel")
+    async def owner_panel(callback: CallbackQuery, state: FSMContext):
+        role = await db.get_role(callback.from_user.id)
+        language = await db.get_language(callback.from_user.id)
+        if role not in {"owner", "admin"}:
+            await callback.answer(tr(language, "owner_only"), show_alert=True)
+            return
+        await state.clear()
+        await callback.answer()
+        await callback.message.answer(tr(language, "owner_title"), reply_markup=owner_keyboard(role == "owner"))
+
+    @router.callback_query(F.data == "owner:stats")
+    async def owner_stats(callback: CallbackQuery):
+        role = await db.get_role(callback.from_user.id)
+        language = await db.get_language(callback.from_user.id)
+        if role not in {"owner", "admin"}:
+            await callback.answer(tr(language, "owner_only"), show_alert=True)
+            return
+        stats = await db.counts()
+        await callback.answer()
+        text = (
+            "📊 <b>VEXORA SYSTEM OVERVIEW</b>\n\n"
+            f"👥 Users: <code>{stats['users']}</code>\n"
+            f"🛡 Owners: <code>{stats['owners']}</code>\n"
+            f"🔧 Admins: <code>{stats['admins']}</code>\n"
+            f"🚫 Banned / kicked: <code>{stats['bans']}</code>\n"
+            f"🔇 Muted: <code>{stats['mutes']}</code>"
+        )
+        await callback.message.answer(text, reply_markup=owner_keyboard(role == "owner"))
+
+    @router.callback_query(F.data == "owner:users")
+    async def owner_users(callback: CallbackQuery):
+        role = await db.get_role(callback.from_user.id)
+        language = await db.get_language(callback.from_user.id)
+        if role not in {"owner", "admin"}:
+            await callback.answer(tr(language, "owner_only"), show_alert=True)
+            return
+        users = await db.recent_users(15)
+        lines = ["👥 <b>RECENT USERS</b>"]
+        if not users:
+            lines.append("No users recorded yet.")
+        for item in users:
+            username = "@" + item["username"] if item["username"] else "no username"
+            lines.append(
+                f"• <code>{item['user_id']}</code> — {_safe(item['first_name'])} "
+                f"({_safe(username)}) · {_safe(item['language'])}"
+            )
+        await callback.answer()
+        await callback.message.answer("\n".join(lines), reply_markup=owner_keyboard(role == "owner"))
+
+    @router.callback_query(F.data == "owner:logs")
+    async def owner_logs(callback: CallbackQuery):
+        role = await db.get_role(callback.from_user.id)
+        language = await db.get_language(callback.from_user.id)
+        if role not in {"owner", "admin"}:
+            await callback.answer(tr(language, "owner_only"), show_alert=True)
+            return
+        entries = await db.audit_log(15)
+        lines = ["🧾 <b>SECURITY AUDIT LOG</b>"]
+        for item in entries:
+            stamp = _format_timestamp(item["created_at"])
+            lines.append(
+                f"• <code>{item['actor_id']}</code> {_safe(item['action'])} "
+                f"→ <code>{_safe(item['target_id'])}</code> · {_safe(stamp)}"
+            )
+            if item["details"]:
+                lines.append(f"  <i>{_safe(item['details'])}</i>")
+        if len(lines) == 1:
+            lines.append("No admin actions yet.")
+        await callback.answer()
+        await callback.message.answer("\n".join(lines), reply_markup=owner_keyboard(role == "owner"))
+
+    @router.callback_query(F.data.startswith("mod:"))
+    async def moderation_start(callback: CallbackQuery, state: FSMContext):
+        role = await db.get_role(callback.from_user.id)
+        language = await db.get_language(callback.from_user.id)
+        if role not in {"owner", "admin"}:
+            await callback.answer(tr(language, "owner_only"), show_alert=True)
+            return
+        action = callback.data.split(":", 1)[1]
+        if action in {"add_admin", "remove_admin"} and role != "owner":
+            await callback.answer(tr(language, "owner_only"), show_alert=True)
+            return
+        labels = {
+            "ban": "BAN", "mute": "MUTE", "kick": "KICK FROM BOT",
+            "unban": "UNBAN", "unmute": "UNMUTE",
+            "add_admin": "GRANT ADMIN", "remove_admin": "REVOKE ADMIN",
+        }
+        if action not in labels:
+            await callback.answer("Unknown action", show_alert=True)
+            return
+        await state.set_state(AdminFlow.wait_target)
+        await state.update_data(admin_action=action)
+        await callback.answer()
+        extra = "\n\nNote: Kick revokes access to this bot; Telegram bots cannot eject a person from a private bot chat." if action == "kick" else ""
+        await callback.message.answer(
+            f"⚙️ <b>{labels[action]}</b>\n{tr(language, 'admin_prompt')}{extra}"
+        )
+
+    @router.message(AdminFlow.wait_target)
+    async def moderation_apply(message: Message, state: FSMContext):
+        role = await db.get_role(message.from_user.id)
+        language = await db.get_language(message.from_user.id)
+        if role not in {"owner", "admin"}:
+            await state.clear()
+            await message.answer(tr(language, "owner_only"))
+            return
+        data = await state.get_data()
+        action = data.get("admin_action")
+        parts = (message.text or "").strip().split(maxsplit=2)
+        if not parts or not parts[0].isdigit():
+            await message.answer(tr(language, "bad_user_id"))
+            return
+        target_id = int(parts[0])
+        if target_id <= 0 or target_id > 9_223_372_036_854_775_807:
+            await message.answer(tr(language, "bad_user_id"))
+            return
+        target_role = await db.get_role(target_id)
+        if target_id == message.from_user.id or target_id in owner_ids:
+            await message.answer(tr(language, "staff_protected"))
+            await state.clear()
+            return
+        if target_role and role != "owner":
+            await message.answer(tr(language, "staff_protected"))
+            await state.clear()
+            return
+        if action in {"add_admin", "remove_admin"} and role != "owner":
+            await message.answer(tr(language, "owner_only"))
+            await state.clear()
+            return
+
+        reason = ""
+        duration = None
+        if action == "mute":
+            if len(parts) < 2:
+                await message.answer("Format: <code>USER_ID 2h reason</code> (use 30m, 2h, 7d or perm)")
+                return
+            try:
+                duration = parse_duration(parts[1])
+            except ValueError as exc:
+                await message.answer(_safe(str(exc)))
+                return
+            reason = parts[2] if len(parts) > 2 else "No reason supplied"
+        else:
+            reason = parts[1] if len(parts) > 1 else "No reason supplied"
+
+        await state.clear()
+        if action in {"ban", "kick", "mute"}:
+            await db.set_restriction(target_id, action, message.from_user.id, reason, duration)
+            await db.add_audit(message.from_user.id, action, target_id, reason)
+            label = {"ban": "Banned", "kick": "Kicked from bot", "mute": "Muted"}[action]
+            if action == "mute" and duration is not None:
+                label += f" for {parts[1]}"
+            try:
+                await message.bot.send_message(
+                    target_id,
+                    f"⛔ Your VEXORA access was restricted.\nAction: <b>{label}</b>\nReason: {_safe(reason)}",
+                )
+            except Exception:
+                pass
+            await message.answer(tr(language, "done", action=label, user_id=target_id), reply_markup=owner_keyboard(role == "owner"))
+            return
+
+        if action in {"unban", "unmute"}:
+            existing = await db.get_restriction(target_id)
+            expected = {"unban": {"ban", "kick"}, "unmute": {"mute"}}[action]
+            if not existing or existing["action"] not in expected:
+                await message.answer(tr(language, "not_restricted"), reply_markup=owner_keyboard(role == "owner"))
+                return
+            await db.clear_restriction(target_id)
+            await db.add_audit(message.from_user.id, action, target_id, reason)
+            try:
+                await message.bot.send_message(target_id, "✅ Your VEXORA access restriction has been removed.")
+            except Exception:
+                pass
+            await message.answer(tr(language, "done", action=action.upper(), user_id=target_id), reply_markup=owner_keyboard(role == "owner"))
+            return
+
+        if action == "add_admin":
+            await db.add_admin(target_id, message.from_user.id)
+            await db.add_audit(message.from_user.id, "grant_admin", target_id, reason)
+            await message.answer(tr(language, "admin_granted", user_id=target_id), reply_markup=owner_keyboard(True))
+            return
+        if action == "remove_admin":
+            await db.remove_admin(target_id)
+            await db.add_audit(message.from_user.id, "revoke_admin", target_id, reason)
+            await message.answer(tr(language, "admin_removed", user_id=target_id), reply_markup=owner_keyboard(True))
+            return
+
+    @router.message(PingFlow.wait_target)
+    async def ping_message(message: Message, state: FSMContext):
+        target = (message.text or "").strip()
+        await state.clear()
+        language = await db.get_language(message.from_user.id)
+        status = await message.answer(tr(language, "working"))
+        try:
+            result = await ping_test(target)
+            text = (
+                "📡 <b>VEXORA • CONNECTIVITY TEST</b>\n"
+                f"🎯 Target: <code>{_safe(result['target'])}</code>\n"
+                f"🌐 Resolved IP: <code>{_safe(result['resolved_ip'])}</code>\n"
+                f"📉 Packet loss: <b>{_safe(result['packet_loss'])}</b>\n"
+                f"⚡ Min / Avg / Max: <code>{_safe(result['min_ms'])} / {_safe(result['avg_ms'])} / {_safe(result['max_ms'])}</code> ms\n"
+                f"📍 Probe: <i>VEXORA host server</i>\n"
+                "<i>This is a single-region test, not a global probe network.</i>"
+            )
+            await status.edit_text(text, reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
+        except Exception as exc:
+            await status.edit_text(tr(language, "error", error=_safe(str(exc)[:220])), reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
+
+    @router.message(LookupFlow.wait_target)
+    async def lookup_message(message: Message, state: FSMContext):
+        data = await state.get_data()
+        kind = data.get("lookup_kind")
+        target = (message.text or "").strip()
+        await state.clear()
+        detected = classify_target(target)
+        if kind == "ip" and detected != "ip":
+            await message.answer(tr(await db.get_language(message.from_user.id), "ask_ip"))
+            return
+        if kind == "domain" and detected != "domain":
+            await message.answer(tr(await db.get_language(message.from_user.id), "ask_domain"))
+            return
+        if kind == "url" and detected != "url":
+            await message.answer(tr(await db.get_language(message.from_user.id), "ask_url"))
+            return
+        await _perform_lookup(message, target, db, detected)
+
+    @router.message(F.text)
+    async def auto_lookup(message: Message):
+        text = (message.text or "").strip()
+        if text.startswith("/"):
+            return
+        await db.save_user(message.from_user.id, message.from_user.username, message.from_user.first_name)
+        detected = classify_target(text)
+        if detected in {"ip", "domain", "url"}:
+            await _perform_lookup(message, text, db, detected)
+            return
+        language = await db.get_language(message.from_user.id)
+        await message.answer(tr(language, "invalid"), reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
+
+    return router
