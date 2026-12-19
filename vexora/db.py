@@ -155,6 +155,16 @@ class Database:
         result["owners"] = len(self.owner_ids)
         return result
 
+    async def staff_list(self) -> list[dict[str, Any]]:
+        cursor = await self._db().execute(
+            """SELECT staff.user_id, staff.granted_by, staff.created_at,
+                      users.username, users.first_name
+               FROM staff LEFT JOIN users ON users.user_id=staff.user_id
+               ORDER BY staff.created_at DESC LIMIT 50"""
+        )
+        rows = await cursor.fetchall()
+        return [dict(row) for row in rows]
+
     async def recent_users(self, limit: int = 12) -> list[dict[str, Any]]:
         cursor = await self._db().execute(
             "SELECT user_id,username,first_name,language,last_seen FROM users ORDER BY last_seen DESC LIMIT ?",
