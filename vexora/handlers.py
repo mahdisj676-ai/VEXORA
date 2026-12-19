@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import html
 import logging
+import re
 import time
 from datetime import datetime, timezone
 
@@ -35,6 +36,8 @@ from vexora.ui import (
     OWNER_LABELS,
     SECURITY_LABELS,
     category_keyboard,
+    group_category_keyboard,
+    group_main_keyboard,
     language_keyboard,
     main_keyboard,
     owner_keyboard,
@@ -90,6 +93,18 @@ def _owner_start_notification(user, registered_users: int) -> str:
 
 async def _is_staff(db: Database, user_id: int) -> bool:
     return await db.get_role(user_id) in {"owner", "admin"}
+
+
+def _is_group(message: Message) -> bool:
+    return message.chat.type in {ChatType.GROUP, ChatType.SUPERGROUP}
+
+
+def _main_menu_markup(message: Message, is_staff: bool = False):
+    return group_main_keyboard() if _is_group(message) else main_keyboard(is_staff)
+
+
+def _category_menu_markup(message: Message, category: str):
+    return group_category_keyboard(category) if _is_group(message) else category_keyboard(category)
 
 
 async def _lookup_cooldown(message: Message) -> bool:
@@ -210,7 +225,7 @@ async def _perform_lookup(
     detected = kind or classify_target(target)
     language = await db.get_language(message.from_user.id)
     staff = await _is_staff(db, message.from_user.id)
-    markup = reply_markup or main_keyboard(staff)
+    markup = reply_markup or _main_menu_markup(message, staff)
 
     # Never leave a user with an endless loading message while waiting for capacity.
     try:
@@ -515,9 +530,14 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         staff = await _is_staff(db, user.id)
         await message.answer(
             tr(language, "main") if staff else tr(language, "welcome"),
-            reply_markup=main_keyboard(staff),
+            reply_markup=_main_menu_markup(message, staff),
             disable_web_page_preview=True,
         )
+        if _is_group(message):
+            await message.answer(
+                "👋 To use VEXORA in this group, mention @VEXORAll_bot or send /menu. "
+                "The menu appears only inside this message; no chat-bottom keyboard is added."
+            )
 
         # Notify every configured owner once per unique Telegram account.
         if is_first_start:
@@ -544,15 +564,27 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
     async def id_command(message: Message):
         await message.answer(
             f"🪪 Your Telegram ID: <code>{message.from_user.id}</code>",
-            reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)),
+            reply_markup=_main_menu_markup(message, await _is_staff(db, message.from_user.id)),
         )
+
+    @router.message(Command("menu"))
+    async def menu_command(message: Message, state: FSMContext):
+        await state.clear()
+        language = await db.get_language(message.from_user.id)
+        if _is_group(message):
+            await message.answer(tr(language, "main"), reply_markup=group_main_keyboard())
+        else:
+            await message.answer(
+                tr(language, "main"),
+                reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)),
+            )
 
     @router.message(Command("help"))
     async def help_command(message: Message):
         language = await db.get_language(message.from_user.id)
         await message.answer(
             tr(language, "help"),
-            reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)),
+            reply_markup=_main_menu_markup(message, await _is_staff(db, message.from_user.id)),
             disable_web_page_preview=True,
         )
 
@@ -562,7 +594,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         language = await db.get_language(message.from_user.id)
         await message.answer(
             tr(language, "main"),
-            reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)),
+            reply_markup=_main_menu_markup(message, await _is_staff(db, message.from_user.id)),
         )
 
     @router.message(Command("owner"))
@@ -573,6 +605,9 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         if role not in {"owner", "admin"}:
             await message.answer(tr(language, "owner_only"))
             return
+        if _is_group(message):
+            await message.answer("🔒 For privacy, open the VEXORA owner console in the bot's private chat.")
+            return
         await message.answer(
             tr(language, "owner_title"),
             reply_markup=owner_keyboard(role == "owner"),
@@ -581,6 +616,14 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
     @router.message(F.text.in_(ALL_MENU_BUTTONS))
     async def menu_action(message: Message, state: FSMContext):
         selected = (message.text or "").strip()
+        if _is_group(message):
+            language = await db.get_language(message.from_user.id)
+            await state.clear()
+            await message.answer(
+                tr(language, "main"),
+                reply_markup=group_main_keyboard(),
+            )
+            return
         user_id = message.from_user.id
         await db.save_user(user_id, message.from_user.username, message.from_user.first_name)
         language = await db.get_language(user_id)
@@ -590,7 +633,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
 
         if selected == MAIN_LABELS["home"]:
             await state.clear()
-            await message.answer(tr(language, "main"), reply_markup=main_keyboard(is_staff))
+            await message.answer(tr(language, "main"), reply_markup=_main_menu_markup(message, is_staff))
             return
 
         if selected in CATEGORY_INFO:
@@ -598,7 +641,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
             text_key, category = CATEGORY_INFO[selected]
             await message.answer(
                 tr(language, text_key),
-                reply_markup=category_keyboard(category),
+                reply_markup=_category_menu_markup(message, category),
             )
             return
 
@@ -611,17 +654,17 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
             language = next(key for key, label in LANGUAGE_LABELS.items() if label == selected)
             await db.set_language(user_id, language)
             await state.clear()
-            await message.answer(tr(language, "main"), reply_markup=main_keyboard(is_staff))
+            await message.answer(tr(language, "main"), reply_markup=_main_menu_markup(message, is_staff))
             return
 
         if selected == MAIN_LABELS["help"]:
             await state.clear()
-            await message.answer(tr(language, "help"), reply_markup=main_keyboard(is_staff))
+            await message.answer(tr(language, "help"), reply_markup=_main_menu_markup(message, is_staff))
             return
 
         if selected == "ℹ️ ABOUT":
             await state.clear()
-            await message.answer(tr(language, "about"), reply_markup=category_keyboard("utilities"))
+            await message.answer(tr(language, "about"), reply_markup=_category_menu_markup(message, "utilities"))
             return
 
         if selected in TOOL_ACTIONS:
@@ -631,13 +674,13 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
             await state.update_data(lookup_kind=kind, menu_category=category)
             await message.answer(
                 tr(language, prompt_key),
-                reply_markup=category_keyboard(category),
+                reply_markup=_category_menu_markup(message, category),
             )
             return
 
         if selected == MAIN_LABELS["owner"]:
             if not is_staff:
-                await message.answer(tr(language, "owner_only"), reply_markup=main_keyboard(False))
+                await message.answer(tr(language, "owner_only"), reply_markup=_main_menu_markup(message, False))
                 return
             await state.clear()
             await message.answer(
@@ -648,7 +691,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
 
         if selected in OWNER_ACTIONS:
             if not is_staff:
-                await message.answer(tr(language, "owner_only"), reply_markup=main_keyboard(False))
+                await message.answer(tr(language, "owner_only"), reply_markup=_main_menu_markup(message, False))
                 return
             action = OWNER_ACTIONS[selected]
             if action in {"stats", "users", "staff", "logs"}:
@@ -672,7 +715,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         language = await db.get_language(message.from_user.id)
         if role not in {"owner", "admin"}:
             await state.clear()
-            await message.answer(tr(language, "owner_only"), reply_markup=main_keyboard(False))
+            await message.answer(tr(language, "owner_only"), reply_markup=_main_menu_markup(message, False))
             return
 
         data = await state.get_data()
@@ -797,7 +840,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
             }
             await message.answer(
                 tr(await db.get_language(message.from_user.id), prompts[kind]),
-                reply_markup=category_keyboard(category),
+                reply_markup=_category_menu_markup(message, category),
             )
             return
 
@@ -807,7 +850,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
             target,
             db,
             kind=kind,
-            reply_markup=category_keyboard(category),
+            reply_markup=_category_menu_markup(message, category),
         )
 
     @router.message(F.text)
@@ -819,7 +862,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         if detected not in {"ip", "domain", "url"}:
             await message.answer(
                 tr(await db.get_language(message.from_user.id), "invalid"),
-                reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)),
+                reply_markup=_main_menu_markup(message, await _is_staff(db, message.from_user.id)),
             )
             return
         await db.save_user(message.from_user.id, message.from_user.username, message.from_user.first_name)
