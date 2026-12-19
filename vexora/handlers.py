@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import html
 import logging
 import time
@@ -43,6 +44,7 @@ from vexora.ui import (
 log = logging.getLogger("vexora.handlers")
 _LAST_LOOKUP_AT: dict[int, float] = {}
 _LOOKUP_COOLDOWN_SECONDS = 2.0
+_LOOKUP_SEMAPHORE = asyncio.Semaphore(8)
 
 
 class TargetFlow(StatesGroup):
@@ -171,6 +173,7 @@ async def _perform_lookup(
         reply_markup=reply_markup or main_keyboard(staff),
     )
 
+    await _LOOKUP_SEMAPHORE.acquire()
     try:
         if detected == "ip":
             result = await ip_lookup(target)
@@ -356,6 +359,8 @@ async def _perform_lookup(
     except Exception as exc:
         log.warning("Lookup failed for tool %s (%s)", detected, type(exc).__name__)
         await status.edit_text(tr(language, "error", error="Temporary service error. Please try again later."))
+    finally:
+        _LOOKUP_SEMAPHORE.release()
 
 
 async def _show_owner_report(message: Message, db: Database, action: str, is_owner: bool) -> None:
@@ -440,8 +445,18 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
             disable_web_page_preview=True,
         )
 
+    @router.message(Command("cancel"))
+    async def cancel_command(message: Message, state: FSMContext):
+        await state.clear()
+        language = await db.get_language(message.from_user.id)
+        await message.answer(
+            tr(language, "main"),
+            reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)),
+        )
+
     @router.message(Command("owner"))
-    async def owner_command(message: Message):
+    async def owner_command(message: Message, state: FSMContext):
+        await state.clear()
         role = await db.get_role(message.from_user.id)
         language = await db.get_language(message.from_user.id)
         if role not in {"owner", "admin"}:
