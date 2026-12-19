@@ -56,7 +56,7 @@ class RestrictionMiddleware(BaseMiddleware):
                 if restriction["action"] in {"ban", "kick"}:
                     message = "Access to VEXORA has been revoked. Contact the bot owner if you believe this is an error."
                     if isinstance(event, Message):
-                        await event.answer("⛔ " + message)
+                        await _panel_from_message(event, self.db, "⛔ " + message)
                     elif isinstance(event, CallbackQuery):
                         await event.answer("⛔ Access revoked", show_alert=True)
                     return None
@@ -243,7 +243,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         await db.set_language(callback.from_user.id, language)
         await callback.answer("Language updated")
         await _panel_from_callback(callback, db, 
-            tr(language, "welcome"),
+            tr(language, "main"),
             reply_markup=main_keyboard(await _is_staff(db, callback.from_user.id)),
         )
 
