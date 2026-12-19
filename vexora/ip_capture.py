@@ -86,8 +86,7 @@ class IPCapture:
             return
 
         app = web.Application(client_max_size=1024)
-        app.router.add_get("/", self._maintenance)
-        app.router.add_get("/my-ip/{token}", self._maintenance)
+        app.router.add_get("/my-ip/{token}", self._handle_request)
         self._runner = web.AppRunner(app, access_log=None)
         await self._runner.setup()
         site = web.TCPSite(self._runner, host="0.0.0.0", port=self.port)
