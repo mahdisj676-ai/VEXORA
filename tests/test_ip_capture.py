@@ -1,6 +1,6 @@
 import pytest
 
-from vexora.ip_capture import resolve_public_client_ip
+from vexora.ip_capture import proxy_client_ip, resolve_public_client_ip
 
 
 def test_resolves_public_ipv4_from_direct_connection():
@@ -41,3 +41,21 @@ def test_rejects_non_public_proxy_address():
             real_ip="10.0.0.5",
             trust_proxy=True,
         )
+
+
+
+def test_prefers_cloudflare_connecting_ip_header():
+    headers = {
+        "CF-Connecting-IP": "1.1.1.1",
+        "X-Real-IP": "8.8.8.8",
+    }
+    assert proxy_client_ip(headers) == "1.1.1.1"
+    assert resolve_public_client_ip(
+        "172.20.0.2",
+        real_ip=proxy_client_ip(headers),
+        trust_proxy=True,
+    ) == "1.1.1.1"
+
+
+def test_falls_back_to_x_real_ip_for_trusted_local_proxy():
+    assert proxy_client_ip({"X-Real-IP": "8.8.8.8"}) == "8.8.8.8"
