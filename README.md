@@ -28,6 +28,7 @@ These are public-information and passive configuration checks. They do not perfo
 - `/help` — show the tool guide.
 - `/id` — display your numeric Telegram user ID.
 - `/owner` — open the owner console for authorized staff.
+- `/menu` — open the menu in the current chat.
 
 The menu stays available at the bottom of the chat. Selecting a category opens its submenu. Messages and lookup results remain in the conversation; VEXORA does not delete the user's chat history to make the interface look clean.
 
