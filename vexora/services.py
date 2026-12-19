@@ -245,7 +245,7 @@ async def reverse_dns_lookup(value: str) -> dict:
     resolver.lifetime = 3.5
     try:
         answers = await resolver.resolve(address.reverse_pointer, "PTR", lifetime=3.5)
-        names = [answer.to_text().rstrip(".") for answer in answers[:8]]
+        names = [answer.to_text().rstrip(".") for answer in list(answers)[:8]]
     except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.resolver.NoNameservers):
         names = []
     except (dns.exception.Timeout, OSError) as exc:
@@ -264,7 +264,7 @@ async def mail_dns_audit(value: str) -> dict:
             answers = await resolver.resolve(name, record_type, lifetime=3.5, raise_on_no_answer=False)
             if answers.rrset is None:
                 return []
-            return [answer.to_text().strip('"')[:240] for answer in answers[:12]]
+            return [answer.to_text().strip('"')[:240] for answer in list(answers)[:12]]
         except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.resolver.NoNameservers):
             return []
         except (dns.exception.Timeout, OSError):
@@ -339,21 +339,21 @@ async def whois_lookup(value: str) -> dict:
             raise RuntimeError("Too many RDAP referrals")
 
     events = {}
-    for item in payload.get("events", []):
+    for item in (payload.get("events") or []):
         action = str(item.get("eventAction", "")).lower()
         if action in {"registration", "expiration", "last changed", "last update of rdap database"}:
             events[action] = item.get("eventDate", "Unknown")
 
     nameservers = sorted({
         str(item.get("ldhName", "")).rstrip(".").lower()
-        for item in payload.get("nameservers", [])
+        for item in (payload.get("nameservers") or [])
         if item.get("ldhName")
     })[:8]
     secure_dns = payload.get("secureDNS") or {}
     return {
         "domain": domain,
         "handle": str(payload.get("handle") or "Not disclosed")[:100],
-        "status": [str(item)[:80] for item in payload.get("status", [])[:10]],
+        "status": [str(item)[:80] for item in (payload.get("status") or [])[:10]],
         "events": events,
         "nameservers": nameservers,
         "dnssec": secure_dns.get("delegationSigned", None),
