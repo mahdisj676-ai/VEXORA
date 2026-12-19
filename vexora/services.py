@@ -5,7 +5,10 @@ import html
 import ipaddress
 import re
 import socket
-from urllib.parse import urljoin
+import ssl
+import time
+from datetime import datetime, timezone
+from urllib.parse import quote, urljoin, urlsplit
 
 import aiohttp
 import dns.asyncresolver
@@ -95,7 +98,7 @@ async def domain_lookup(value: str) -> dict[str, list[str]]:
     resolver = dns.asyncresolver.Resolver()
     resolver.timeout = 2.5
     resolver.lifetime = 3.5
-    record_types = ("A", "AAAA", "CNAME", "MX", "NS", "TXT", "CAA")
+    record_types = ("A", "AAAA", "CNAME", "MX", "NS", "TXT", "CAA", "SOA")
     async def query(kind: str):
         try:
             answers = await resolver.resolve(domain, kind, lifetime=3.5, raise_on_no_answer=False)
@@ -135,6 +138,7 @@ async def url_trace(value: str) -> dict:
         resolver=SafePublicResolver(), use_dns_cache=False, ssl=True, limit=2,
     )
     chain: list[dict] = []
+    started = time.perf_counter()
     async with aiohttp.ClientSession(
         connector=connector, timeout=timeout, trust_env=False,
         headers={"User-Agent": "VEXORA-Link-Inspector/0.1", "Accept": "text/html,*/*;q=0.5"},
@@ -159,6 +163,18 @@ async def url_trace(value: str) -> dict:
                     "server": response.headers.get("Server", "Not disclosed")[:100],
                     "title": _extract_title(body),
                     "truncated": len(body) >= 65536,
+                    "elapsed_ms": round((time.perf_counter() - started) * 1000, 1),
+                    "security_headers": {
+                        key: response.headers.get(key)
+                        for key in (
+                            "Strict-Transport-Security",
+                            "Content-Security-Policy",
+                            "X-Content-Type-Options",
+                            "X-Frame-Options",
+                            "Referrer-Policy",
+                            "Permissions-Policy",
+                        )
+                    },
                 }
     raise RuntimeError("Redirect limit reached; no further redirects were followed")
 
@@ -213,4 +229,255 @@ async def ping_test(target: str) -> dict:
         "avg_ms": rtt.group(2) if rtt else None,
         "max_ms": rtt.group(3) if rtt else None,
         "output": output[-850:],
+    }
+
+
+async def reverse_dns_lookup(value: str) -> dict:
+    try:
+        address = ipaddress.ip_address(value.strip())
+    except ValueError as exc:
+        raise ValueError("Enter a valid IPv4 or IPv6 address") from exc
+    if not is_public_ip(str(address)):
+        raise ValueError("Reverse DNS is limited to public IP addresses")
+    resolver = dns.asyncresolver.Resolver()
+    resolver.timeout = 2.0
+    resolver.lifetime = 3.5
+    try:
+        answers = await resolver.resolve(address.reverse_pointer, "PTR", lifetime=3.5)
+        names = [answer.to_text().rstrip(".") for answer in answers[:8]]
+    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.resolver.NoNameservers):
+        names = []
+    except (dns.exception.Timeout, OSError) as exc:
+        raise RuntimeError("The public DNS resolver did not respond in time") from exc
+    return {"ip": address.compressed, "ptr": names}
+
+
+async def mail_dns_audit(value: str) -> dict:
+    domain = normalize_domain(value)
+    resolver = dns.asyncresolver.Resolver()
+    resolver.timeout = 2.0
+    resolver.lifetime = 3.5
+
+    async def query(name: str, record_type: str) -> list[str]:
+        try:
+            answers = await resolver.resolve(name, record_type, lifetime=3.5, raise_on_no_answer=False)
+            if answers.rrset is None:
+                return []
+            return [answer.to_text().strip('"')[:240] for answer in answers[:12]]
+        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.resolver.NoNameservers):
+            return []
+        except (dns.exception.Timeout, OSError):
+            return []
+
+    mx, txt, dmarc_txt = await asyncio.gather(
+        query(domain, "MX"),
+        query(domain, "TXT"),
+        query(f"_dmarc.{domain}", "TXT"),
+    )
+    spf = [item for item in txt if item.lower().startswith("v=spf1")]
+    dmarc = [item for item in dmarc_txt if item.lower().startswith("v=dmarc1")]
+    return {
+        "domain": domain,
+        "mx": mx,
+        "spf": spf,
+        "dmarc": dmarc,
+        "checks": {
+            "MX": bool(mx),
+            "SPF": bool(spf),
+            "DMARC": bool(dmarc),
+        },
+    }
+
+
+async def whois_lookup(value: str) -> dict:
+    """Fetch public RDAP registration metadata, deliberately excluding contact details."""
+    domain = normalize_domain(value)
+    current = f"https://rdap.org/domain/{quote(domain, safe='.-')}"
+    timeout = aiohttp.ClientTimeout(total=12, connect=5, sock_read=6)
+    connector = aiohttp.TCPConnector(
+        resolver=SafePublicResolver(), use_dns_cache=False, ssl=True, limit=1,
+    )
+    payload = None
+    async with aiohttp.ClientSession(
+        connector=connector,
+        timeout=timeout,
+        trust_env=False,
+        headers={
+            "User-Agent": "VEXORA-RDAP-Lookup/0.2",
+            "Accept": "application/rdap+json, application/json",
+        },
+    ) as session:
+        for _ in range(5):
+            parts = urlsplit(current)
+            if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+                raise RuntimeError("RDAP referral must use a valid HTTPS destination")
+            async with session.get(current, allow_redirects=False) as response:
+                if response.status in {301, 302, 303, 307, 308}:
+                    location = response.headers.get("Location")
+                    if not location:
+                        raise RuntimeError("RDAP service returned an empty referral")
+                    current = urljoin(current, location)
+                    continue
+                if response.status == 404:
+                    raise RuntimeError("No public RDAP registration record was found")
+                if response.status == 429:
+                    raise RuntimeError("RDAP service rate limit reached; try again later")
+                if response.status != 200:
+                    raise RuntimeError(f"RDAP service returned HTTP {response.status}")
+                payload = await response.json(content_type=None)
+                break
+        if payload is None:
+            raise RuntimeError("Too many RDAP referrals")
+
+    events = {}
+    for item in payload.get("events", []):
+        action = str(item.get("eventAction", "")).lower()
+        if action in {"registration", "expiration", "last changed", "last update of rdap database"}:
+            events[action] = item.get("eventDate", "Unknown")
+
+    nameservers = sorted({
+        str(item.get("ldhName", "")).rstrip(".").lower()
+        for item in payload.get("nameservers", [])
+        if item.get("ldhName")
+    })[:8]
+    secure_dns = payload.get("secureDNS") or {}
+    return {
+        "domain": domain,
+        "handle": str(payload.get("handle") or "Not disclosed")[:100],
+        "status": [str(item)[:80] for item in payload.get("status", [])[:10]],
+        "events": events,
+        "nameservers": nameservers,
+        "dnssec": secure_dns.get("delegationSigned", None),
+        "privacy_note": "Registrant contact details are intentionally not displayed.",
+    }
+
+
+async def tls_certificate_check(value: str) -> dict:
+    domain = normalize_domain(value)
+    loop = asyncio.get_running_loop()
+    try:
+        infos = await asyncio.wait_for(
+            loop.getaddrinfo(domain, 443, type=socket.SOCK_STREAM),
+            timeout=4.0,
+        )
+    except (OSError, asyncio.TimeoutError) as exc:
+        raise RuntimeError("The domain could not be resolved to a public address") from exc
+
+    addresses = []
+    for family, _type, _proto, _canonname, sockaddr in infos:
+        address = sockaddr[0].split("%", 1)[0]
+        if not is_public_ip(address):
+            raise ValueError("TLS check blocked because DNS returned a non-public address")
+        if address not in addresses:
+            addresses.append(address)
+    if not addresses:
+        raise RuntimeError("No public address was found for this domain")
+
+    context = ssl.create_default_context()
+    reader = None
+    writer = None
+    last_error = None
+    for address in addresses[:4]:
+        try:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(
+                    address,
+                    443,
+                    ssl=context,
+                    server_hostname=domain,
+                ),
+                timeout=7.0,
+            )
+            break
+        except (OSError, ssl.SSLError, asyncio.TimeoutError) as exc:
+            last_error = exc
+    if writer is None:
+        raise RuntimeError("Could not establish a verified TLS connection") from last_error
+
+    try:
+        ssl_object = writer.get_extra_info("ssl_object")
+        cert = ssl_object.getpeercert() if ssl_object else {}
+        if not cert:
+            raise RuntimeError("The server did not provide a readable certificate")
+        not_before = datetime.fromtimestamp(
+            ssl.cert_time_to_seconds(cert["notBefore"]), tz=timezone.utc
+        )
+        not_after = datetime.fromtimestamp(
+            ssl.cert_time_to_seconds(cert["notAfter"]), tz=timezone.utc
+        )
+        now = datetime.now(timezone.utc)
+        days_left = (not_after - now).days
+        issuer = ", ".join(
+            f"{key}={value}"
+            for group in cert.get("issuer", [])
+            for key, value in group
+        )[:240] or "Not disclosed"
+        subject = ", ".join(
+            f"{key}={value}"
+            for group in cert.get("subject", [])
+            for key, value in group
+        )[:240] or domain
+        sans = [
+            str(value)[:120]
+            for key, value in cert.get("subjectAltName", [])
+            if key == "DNS"
+        ][:12]
+        cipher = ssl_object.cipher() if ssl_object else None
+        return {
+            "domain": domain,
+            "subject": subject,
+            "issuer": issuer,
+            "valid_from": not_before.isoformat(),
+            "valid_until": not_after.isoformat(),
+            "days_remaining": days_left,
+            "is_expired": now >= not_after,
+            "is_valid_now": not (now < not_before or now >= not_after),
+            "san": sans,
+            "tls_version": ssl_object.version() if ssl_object else "Unknown",
+            "cipher": cipher[0] if cipher else "Unknown",
+        }
+    finally:
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except OSError:
+            pass
+
+
+async def website_status_check(value: str) -> dict:
+    result = await url_trace(value)
+    return {
+        "url": value[:350],
+        "final_url": result["final_url"],
+        "status": result["status"],
+        "elapsed_ms": result["elapsed_ms"],
+        "redirects": max(0, len(result["chain"]) - 1),
+        "content_type": result["content_type"],
+        "server": result["server"],
+        "title": result["title"],
+    }
+
+
+async def security_headers_check(value: str) -> dict:
+    result = await url_trace(value)
+    headers = result["security_headers"]
+    required = (
+        "Strict-Transport-Security",
+        "Content-Security-Policy",
+        "X-Content-Type-Options",
+        "X-Frame-Options",
+        "Referrer-Policy",
+        "Permissions-Policy",
+    )
+    return {
+        "url": result["final_url"],
+        "status": result["status"],
+        "is_https": result["final_url"].lower().startswith("https://"),
+        "headers": headers,
+        "present": [key for key in required if headers.get(key)],
+        "missing": [
+            key for key in required
+            if (key != "Strict-Transport-Security" or result["final_url"].lower().startswith("https://"))
+            and not headers.get(key)
+        ],
     }
