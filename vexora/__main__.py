@@ -5,6 +5,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import BotCommand
 
 from config import settings
 from vexora.db import Database
@@ -23,6 +24,13 @@ async def main() -> None:
         token=settings.bot_token,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
+    await bot.set_my_commands([
+        BotCommand(command="start", description="Open VEXORA Control Deck"),
+        BotCommand(command="help", description="Show lookup and safety guide"),
+        BotCommand(command="id", description="Show your Telegram numeric ID"),
+        BotCommand(command="owner", description="Open owner / staff console"),
+    ])
+
     dp = Dispatcher(storage=MemoryStorage())
     dp.include_router(build_router(db, settings.owner_ids))
 
