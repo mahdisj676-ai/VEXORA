@@ -158,10 +158,10 @@ ALL_MENU_BUTTONS = (
 def _loading_text(frame: int, elapsed: int) -> str:
     spinner = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")[frame % 10]
     return (
-        "🛰 <b>VEXORA ENGINE</b>\\n"
-        "<code>NETWORK INTELLIGENCE</code>\\n\\n"
-        f"<b>{spinner} ANALYZING TARGET</b>\\n"
-        f"<code>ELAPSED {elapsed:02d}s • LIVE</code>\\n\\n"
+        "🛰 <b>VEXORA ENGINE</b>\n"
+        "<code>NETWORK INTELLIGENCE</code>\n\n"
+        f"<b>{spinner} ANALYZING TARGET</b>\n"
+        f"<code>ELAPSED {elapsed:02d}s • LIVE</code>\n\n"
         "<i>Fetching public data and preparing your report…</i>"
     )
 
@@ -170,7 +170,7 @@ async def _animate_loading(status: Message) -> None:
     started = time.monotonic()
     frame = 0
     while True:
-        await asyncio.sleep(0.9)
+        await asyncio.sleep(1.1)
         frame += 1
         elapsed = int(time.monotonic() - started)
         try:
@@ -200,7 +200,7 @@ async def _perform_lookup(
         await asyncio.wait_for(_LOOKUP_SEMAPHORE.acquire(), timeout=1.25)
     except asyncio.TimeoutError:
         await message.answer(
-            "⚠️ <b>VEXORA is busy</b>\\nAnother batch of checks is running. Please retry in a few seconds.",
+            "⚠️ <b>VEXORA is busy</b>\nAnother batch of checks is running. Please retry in a few seconds.",
             reply_markup=markup,
         )
         return
@@ -402,7 +402,7 @@ async def _perform_lookup(
                     output = tr(language, "invalid")
         except asyncio.TimeoutError:
             output = (
-                "⏱ <b>TIME LIMIT REACHED</b>\\n"
+                "⏱ <b>TIME LIMIT REACHED</b>\n"
                 "The external service did not respond quickly enough. "
                 "Please retry shortly."
             )
