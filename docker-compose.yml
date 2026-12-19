@@ -9,8 +9,6 @@ services:
       DB_PATH: /data/vexora.db
     volumes:
       - ./data:/data
-    ports:
-      - "127.0.0.1:${IP_CAPTURE_HOST_PORT:-18080}:8080"
     init: true
     security_opt:
       - no-new-privileges:true
@@ -21,3 +19,15 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=16m,mode=1777
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: vexora-cloudflared
+    profiles:
+      - cloudflare-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - vexora
