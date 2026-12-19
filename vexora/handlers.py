@@ -78,12 +78,12 @@ def _owner_start_notification(user, registered_users: int) -> str:
     username = f"@{user.username}" if user.username else "Not set"
     joined_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     return (
-        "🆕 <b>NEW USER STARTED VEXORA</b>\\n"
-        "━━━━━━━━━━━━━━━━━━\\n"
-        f"👤 <b>Name:</b> <a href=\"tg://user?id={user.id}\">{_safe(full_name)}</a>\\n"
-        f"🔗 <b>Username:</b> <code>{_safe(username)}</code>\\n"
-        f"🆔 <b>Telegram ID:</b> <code>{user.id}</code>\\n"
-        f"🕒 <b>First start:</b> <code>{joined_at}</code>\\n"
+        "🆕 <b>NEW USER STARTED VEXORA</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"👤 <b>Name:</b> <a href=\"tg://user?id={user.id}\">{_safe(full_name)}</a>\n"
+        f"🔗 <b>Username:</b> <code>{_safe(username)}</code>\n"
+        f"🆔 <b>Telegram ID:</b> <code>{user.id}</code>\n"
+        f"🕒 <b>First start:</b> <code>{joined_at}</code>\n"
         f"👥 <b>Total registered users:</b> <code>{registered_users}</code>"
     )
 
