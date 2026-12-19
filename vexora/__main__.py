@@ -30,10 +30,12 @@ async def main() -> None:
         BotCommand(command="id", description="Show your Telegram numeric ID"),
         BotCommand(command="owner", description="Open owner / staff console"),
         BotCommand(command="cancel", description="Cancel current input and return to menu"),
+        BotCommand(command="menu", description="Open VEXORA menu in this chat"),
     ])
 
     dp = Dispatcher(storage=MemoryStorage())
-    dp.include_router(build_router(db, settings.owner_ids))
+    bot_identity = await bot.get_me()
+    dp.include_router(build_router(db, settings.owner_ids, bot_username=bot_identity.username))
 
     try:
         logging.getLogger("vexora").info("VEXORA is starting")
