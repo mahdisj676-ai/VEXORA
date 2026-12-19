@@ -199,11 +199,12 @@ def category_keyboard(category: str) -> ReplyKeyboardMarkup:
     if category not in catalog:
         category = "utilities"
     items = catalog[category]
-    rows = [
-        [_button(items[index], "success" if index == 0 else "primary"),
-         _button(items[index + 1], "primary") if index + 1 < len(items) else _button(MAIN_LABELS["home"])]
-        for index in range(0, len(items), 2)
-    ]
+    rows = []
+    for index in range(0, len(items), 2):
+        row = [_button(items[index], "success" if index == 0 else "primary")]
+        if index + 1 < len(items):
+            row.append(_button(items[index + 1], "primary"))
+        rows.append(row)
     rows.append([_button(MAIN_LABELS["home"], "primary")])
     return _reply_keyboard(rows, f"{category.title()} tools")
 
