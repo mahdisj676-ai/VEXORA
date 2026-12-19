@@ -81,7 +81,7 @@ For manual setup, copy `.env.example` to `.env`, fill `BOT_TOKEN` and `OWNER_IDS
 
 ### My IP setup (optional)
 
-My IP is available only in private chats. The user explicitly taps a one-time button; the endpoint reads the public IP of that browser request, sends it only to that user's Telegram chat, stores no IP address, and redirects back to the bot. Telegram itself does not expose a user's device IP to bots.
+My IP is available only in private chats. The user explicitly taps a one-time button; the endpoint reads the public IP of that browser request, sends it only to that user's Telegram chat, stores no IP address, and redirects back to the bot. Expired or already-used links also return to the bot without showing a content page. Telegram itself does not expose a user's device IP to bots.
 
 For this feature, configure a DNS name such as `ip.your-domain.example` with a valid HTTPS certificate, then set `IP_CAPTURE_BASE_URL=https://ip.your-domain.example` and `IP_CAPTURE_TRUST_PROXY=true` in `.env`. Configure your HTTPS reverse proxy to forward the `/my-ip/` path to `http://127.0.0.1:18080` and overwrite the client address header:
 
