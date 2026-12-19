@@ -11,6 +11,7 @@ MAIN_LABELS = {
     "help": "📘 HELP",
     "owner": "👑 OWNER CONSOLE",
     "home": "🏠 MAIN MENU",
+    "my_ip": "🌍 MY IP",
 }
 
 LOOKUP_LABELS = {
@@ -179,7 +180,8 @@ def main_keyboard(is_staff: bool = False) -> ReplyKeyboardMarkup:
     rows = [
         [_button(MAIN_LABELS["lookup"], "success"), _button(MAIN_LABELS["connectivity"], "primary")],
         [_button(MAIN_LABELS["security"], "success"), _button(MAIN_LABELS["utilities"], "primary")],
-        [_button(MAIN_LABELS["language"], "primary"), _button(MAIN_LABELS["help"], "primary")],
+        [_button(MAIN_LABELS["my_ip"], "success"), _button(MAIN_LABELS["language"], "primary")],
+        [_button(MAIN_LABELS["help"], "primary")],
     ]
     if is_staff:
         rows.append([_button(MAIN_LABELS["owner"], "success")])
