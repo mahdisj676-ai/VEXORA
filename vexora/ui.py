@@ -274,6 +274,17 @@ def group_main_keyboard() -> InlineKeyboardMarkup:
     ])
 
 
+def group_language_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="🇮🇷 فارسی", callback_data="glang:fa"),
+            InlineKeyboardButton(text="🇬🇧 English", callback_data="glang:en"),
+            InlineKeyboardButton(text="🌐 FA + EN", callback_data="glang:mix"),
+        ],
+        [InlineKeyboardButton(text="🏠 MAIN MENU", callback_data="gmenu:home")],
+    ])
+
+
 def group_category_keyboard(category: str) -> InlineKeyboardMarkup:
     if category not in GROUP_CATEGORIES:
         category = "utilities"
