@@ -26,7 +26,7 @@ Telegram does not let bots choose arbitrary inline-button background colors. VEX
     chmod +x install.sh
     ./install.sh
 
-The installer creates .env, builds the Docker image and starts the bot. It does not publish secrets to GitHub.
+The installer creates .env, builds the Docker image and starts the bot. It hides the bot token while you type and does not publish secrets to GitHub. For the interactive server console, run bash manage.sh.
 
 For manual setup, copy .env.example to .env, fill BOT_TOKEN and OWNER_IDS, then run:
 
