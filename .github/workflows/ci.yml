@@ -20,4 +20,4 @@ jobs:
       - name: Compile
         run: python -m compileall -q config.py vexora
       - name: Tests
-        run: pytest -q
+        run: python -m pytest -q
