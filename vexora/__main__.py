@@ -29,6 +29,7 @@ async def main() -> None:
         BotCommand(command="help", description="Show lookup and safety guide"),
         BotCommand(command="id", description="Show your Telegram numeric ID"),
         BotCommand(command="owner", description="Open owner / staff console"),
+        BotCommand(command="cancel", description="Cancel current input and return to menu"),
     ])
 
     dp = Dispatcher(storage=MemoryStorage())
