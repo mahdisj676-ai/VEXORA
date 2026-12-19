@@ -12,7 +12,7 @@ from aiogram.enums import ChatType
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from vexora.db import Database
 from vexora.security import classify_target, parse_duration
@@ -44,6 +44,7 @@ from vexora.ui import (
     owner_keyboard,
     tr,
 )
+from vexora.ip_capture import IPCapture
 
 log = logging.getLogger("vexora.handlers")
 _LAST_LOOKUP_AT: dict[int, float] = {}
@@ -541,8 +542,35 @@ def build_router(
     db: Database,
     owner_ids: frozenset[int],
     bot_username: str | None = None,
+    ip_capture: IPCapture | None = None,
 ) -> Router:
     router = Router(name="vexora")
+
+    async def send_my_ip_prompt(message: Message) -> None:
+        if _is_group(message):
+            await message.answer("🔒 For privacy, My IP is available only in the bot's private chat.")
+            return
+        if ip_capture is None or not ip_capture.enabled:
+            await message.answer(
+                "⚙️ <b>MY IP IS NOT CONFIGURED YET</b>\n"
+                "The owner must add an HTTPS IP_CAPTURE_BASE_URL and reverse-proxy the VEXORA IP endpoint."
+            )
+            return
+        url = ip_capture.create_url(message.from_user.id)
+        if not url:
+            await message.answer("⚠️ The My IP service is temporarily unavailable. Please try again.")
+            return
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="🌍 DETECT MY PUBLIC IP", url=url)
+        ]])
+        await message.answer(
+            "🌍 <b>MY IP</b>\n"
+            "Tap the button below. A blank redirect will open briefly, VEXORA will send the public IP "
+            "of your current network to this private chat, and the link will return you to the bot.\n\n"
+            "<i>The IP is not saved or sent to the owner. A VPN or proxy may change the result.</i>",
+            reply_markup=keyboard,
+            disable_web_page_preview=True,
+        )
     router.message.middleware(RestrictionMiddleware(db))
     router.callback_query.middleware(RestrictionMiddleware(db))
 
@@ -593,6 +621,10 @@ def build_router(
             f"🪪 Your Telegram ID: <code>{message.from_user.id}</code>",
             reply_markup=_main_menu_markup(message, await _is_staff(db, message.from_user.id)),
         )
+
+    @router.message(Command("myip"))
+    async def my_ip_command(message: Message):
+        await send_my_ip_prompt(message)
 
     @router.message(Command("menu"))
     async def menu_command(message: Message, state: FSMContext):
@@ -655,6 +687,11 @@ def build_router(
         role = await db.get_role(user_id)
         is_staff = role in {"owner", "admin"}
         is_owner = role == "owner"
+
+        if selected == MAIN_LABELS["my_ip"]:
+            await state.clear()
+            await send_my_ip_prompt(message)
+            return
 
         if selected == MAIN_LABELS["home"]:
             await state.clear()
