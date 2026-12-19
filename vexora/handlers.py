@@ -89,14 +89,16 @@ async def _replace_panel(
     delete_message: Message | None = None,
 ) -> Message:
     """Keep one tracked dashboard message and move it to the bottom of the chat."""
+    deleted_message_id = None
     if delete_message is not None:
         try:
             await delete_message.delete()
+            deleted_message_id = delete_message.message_id
         except Exception as exc:
             log.debug("Could not delete incoming message %s: %s", delete_message.message_id, exc)
 
     previous_id = await db.get_panel_message_id(user_id)
-    if previous_id is not None:
+    if previous_id is not None and previous_id != deleted_message_id:
         try:
             await bot.delete_message(chat_id=chat_id, message_id=previous_id)
         except Exception as exc:
