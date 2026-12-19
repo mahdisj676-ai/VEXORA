@@ -19,5 +19,7 @@ jobs:
         run: pip install -r requirements.txt
       - name: Compile
         run: python -m compileall -q config.py vexora
+      - name: Shell syntax
+        run: bash -n install.sh manage.sh
       - name: Tests
         run: python -m pytest -q
