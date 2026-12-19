@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import html
 import logging
-import time
 from datetime import datetime, timezone
 
 from aiogram import BaseMiddleware, F, Router
@@ -153,14 +152,15 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         user = message.from_user
         await db.save_user(user.id, user.username, user.first_name)
         language = await db.get_language(user.id)
-        if language == "mix":
-            await message.answer(tr(language, "choose_language"), reply_markup=language_keyboard())
-            return
         await message.answer(
             tr(language, "welcome"),
             reply_markup=main_keyboard(await _is_staff(db, user.id)),
             disable_web_page_preview=True,
         )
+
+    @router.message(Command("id"))
+    async def id_command(message: Message):
+        await message.answer(f"🪪 Your Telegram ID: <code>{message.from_user.id}</code>")
 
     @router.message(Command("help"))
     async def help_command(message: Message):
@@ -365,7 +365,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
                 return
             reason = parts[2] if len(parts) > 2 else "No reason supplied"
         else:
-            reason = parts[1] if len(parts) > 1 else "No reason supplied"
+            reason = " ".join(parts[1:]) if len(parts) > 1 else "No reason supplied"
 
         await state.clear()
         if action in {"ban", "kick", "mute"}:
