@@ -530,7 +530,11 @@ async def _show_owner_report(message: Message, db: Database, action: str, is_own
     await message.answer(text, reply_markup=owner_keyboard(is_owner), disable_web_page_preview=True)
 
 
-def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
+def build_router(
+    db: Database,
+    owner_ids: frozenset[int],
+    bot_username: str | None = None,
+) -> Router:
     router = Router(name="vexora")
     router.message.middleware(RestrictionMiddleware(db))
     router.callback_query.middleware(RestrictionMiddleware(db))
@@ -636,12 +640,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
     async def menu_action(message: Message, state: FSMContext):
         selected = (message.text or "").strip()
         if _is_group(message):
-            language = await db.get_language(message.from_user.id)
-            await state.clear()
-            await message.answer(
-                tr(language, "main"),
-                reply_markup=group_main_keyboard(),
-            )
+            # In groups, only explicit commands, mentions and inline callbacks open menus.
             return
         user_id = message.from_user.id
         await db.save_user(user_id, message.from_user.username, message.from_user.first_name)
@@ -734,11 +733,12 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
     )
     async def group_bot_mention(message: Message, state: FSMContext):
         text = message.text or ""
-        me = await message.bot.get_me()
-        username = me.username
-        if not username:
+        if not bot_username:
             return
-        mention_pattern = re.compile(rf"(?<![\\w])@{re.escape(username)}(?![\\w])", re.IGNORECASE)
+        mention_pattern = re.compile(
+            rf"(?<![\w])@{re.escape(bot_username)}(?![\w])",
+            re.IGNORECASE,
+        )
         match = mention_pattern.search(text)
         if not match:
             return
@@ -1011,6 +1011,10 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
 
     @router.message(F.text)
     async def auto_lookup(message: Message):
+        if _is_group(message):
+            # Stay silent on ordinary group chatter; commands, mentions and replies are explicit.
+            if not message.reply_to_message or not message.reply_to_message.from_user or not message.reply_to_message.from_user.is_bot:
+                return
         target = (message.text or "").strip()
         if not target or target.startswith("/"):
             return
