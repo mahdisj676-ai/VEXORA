@@ -11,6 +11,7 @@ VEXORA is a Telegram bot for public network information and safe service diagnos
 - Domain registration (RDAP): registry, dates, status and nameservers. Registrant contact details are intentionally excluded.
 
 ### Connectivity
+- My IP: an explicit one-time public IP check from the user's current browser/network; result returns to the private bot chat and is not stored.
 - Ping: a short ICMP test to a public IP or public domain from the VEXORA server.
 - Reverse DNS: PTR records for public IP addresses.
 - Website status: HTTP status, redirects and response time for a public website.
