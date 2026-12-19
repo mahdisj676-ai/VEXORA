@@ -44,6 +44,7 @@ For manual setup, copy .env.example to .env, fill BOT_TOKEN and OWNER_IDS, then 
 - /start — start the bot and choose language.
 - /owner — open the owner/staff console.
 - /help — show supported lookup formats.
+- /id — display your numeric Telegram user ID.
 
 Send an IP address, domain, or http(s) URL directly to the bot. Use the Ping Test button and enter a public IP or domain for a short connectivity check.
 
