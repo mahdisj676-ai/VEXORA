@@ -36,7 +36,8 @@ ok "Docker and Docker Compose detected."
 
 if [[ ! -f .env ]]; then
   printf "\n${YELLOW}Telegram configuration${RESET}\n"
-  read -r -p "Bot token from BotFather: " BOT_TOKEN
+  read -r -s -p "Bot token from BotFather: " BOT_TOKEN
+  printf "\\n"
   [[ -n "${BOT_TOKEN}" ]] || fail "Bot token cannot be empty."
   read -r -p "Owner Telegram numeric ID(s), comma-separated: " OWNER_IDS
   [[ -n "${OWNER_IDS}" ]] || fail "At least one owner ID is required."
