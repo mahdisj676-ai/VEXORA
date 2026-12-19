@@ -51,6 +51,11 @@ class Database:
                 details TEXT NOT NULL DEFAULT '',
                 created_at REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS user_panels (
+                user_id INTEGER PRIMARY KEY,
+                message_id INTEGER NOT NULL,
+                updated_at REAL NOT NULL
+            );
             """
         )
         await self.conn.commit()
@@ -77,6 +82,26 @@ class Database:
         cursor = await self._db().execute("SELECT * FROM users WHERE user_id=?", (user_id,))
         row = await cursor.fetchone()
         return dict(row) if row else None
+
+    async def get_panel_message_id(self, user_id: int) -> int | None:
+        cursor = await self._db().execute(
+            "SELECT message_id FROM user_panels WHERE user_id=?", (user_id,)
+        )
+        row = await cursor.fetchone()
+        return int(row["message_id"]) if row else None
+
+    async def set_panel_message_id(self, user_id: int, message_id: int) -> None:
+        await self._db().execute(
+            """INSERT INTO user_panels(user_id,message_id,updated_at) VALUES(?,?,?)
+               ON CONFLICT(user_id) DO UPDATE SET
+                 message_id=excluded.message_id, updated_at=excluded.updated_at""",
+            (user_id, message_id, time.time()),
+        )
+        await self._db().commit()
+
+    async def clear_panel_message_id(self, user_id: int) -> None:
+        await self._db().execute("DELETE FROM user_panels WHERE user_id=?", (user_id,))
+        await self._db().commit()
 
     async def set_language(self, user_id: int, language: str) -> None:
         if language not in {"fa", "en", "mix"}:
