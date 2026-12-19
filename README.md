@@ -31,6 +31,14 @@ These are public-information and passive configuration checks. They do not perfo
 
 The menu stays available at the bottom of the chat. Selecting a category opens its submenu. Messages and lookup results remain in the conversation; VEXORA does not delete the user's chat history to make the interface look clean.
 
+### Group chats
+
+- VEXORA does not send a persistent reply keyboard in groups.
+- Mention the bot (for example `@VEXORAll_bot`) or use `/menu` to open a temporary inline menu in the group.
+- Choose a category, then a tool. Reply to that tool prompt with the IP, domain or URL.
+- Ordinary group messages are ignored. Direct mentions, bot commands and replies to the bot are handled.
+- The private-chat reply keyboard and private menus remain unchanged.
+
 Telegram clients choose how to render reply-keyboard buttons. VEXORA uses the supported primary, success and danger styles, but the exact appearance can vary by Telegram client and theme.
 
 ## Owner controls
