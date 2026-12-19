@@ -185,7 +185,7 @@ class Database:
             """SELECT staff.user_id, staff.granted_by, staff.created_at,
                       users.username, users.first_name
                FROM staff LEFT JOIN users ON users.user_id=staff.user_id
-               ORDER BY staff.created_at DESC LIMIT 50"""
+               ORDER BY staff.created_at DESC LIMIT 20"""
         )
         rows = await cursor.fetchall()
         return [dict(row) for row in rows]
