@@ -305,7 +305,13 @@ async def _perform_lookup(
             ]
             for key, label in labels.items():
                 value = result["headers"].get(key)
-                lines.append(f"{'✅' if value else '⚪'} <b>{label}:</b> {_safe(value[:160]) if value else 'Not reported'}")
+                if key == "Strict-Transport-Security" and not result["is_https"]:
+                    detail = "N/A on HTTP"
+                    icon = "ℹ️"
+                else:
+                    detail = _safe(value[:160]) if value else "Not reported"
+                    icon = "✅" if value else "⚪"
+                lines.append(f"{icon} <b>{label}:</b> {detail}")
             lines.append(
                 "\n<i>This is a configuration snapshot, not a penetration test. Missing headers do not by themselves prove a vulnerability.</i>"
             )
