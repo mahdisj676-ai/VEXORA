@@ -76,26 +76,37 @@ For manual setup, copy `.env.example` to `.env`, fill `BOT_TOKEN` and `OWNER_IDS
 - `LOG_LEVEL`: `INFO` by default.
 - `IP_CAPTURE_BASE_URL`: optional public HTTPS base URL for the consent-based My IP endpoint. Leave empty to disable it.
 - `IP_CAPTURE_PORT`: container listener port for My IP; defaults to `8080`.
-- `IP_CAPTURE_HOST_PORT`: localhost host port for the reverse proxy; defaults to `18080`.
-- `IP_CAPTURE_TRUST_PROXY`: set to `true` only when a trusted reverse proxy overwrites `X-Real-IP`.
+- `IP_CAPTURE_TRUST_PROXY`: set to `true` only after configuring the Cloudflare Tunnel for this hostname.
+- `CLOUDFLARE_TUNNEL_TOKEN`: private token for the remotely-managed Cloudflare Tunnel. Keep it only in `.env`.
 
-### My IP setup (optional)
+### My IP setup with Cloudflare Tunnel
 
-My IP is available only in private chats. The user explicitly taps a one-time button; the endpoint reads the public IP of that browser request, sends it only to that user's Telegram chat, stores no IP address, and redirects back to the bot. Expired or already-used links also return to the bot without showing a content page. Telegram itself does not expose a user's device IP to bots.
+My IP is available only in private chats. The user explicitly taps a one-time button; the endpoint reads the public IP of that browser request from Cloudflare's `CF-Connecting-IP` header, sends it only to that user's Telegram chat, stores no IP address, and redirects back to the bot. Expired or already-used links also return to the bot without showing a content page. Telegram itself does not expose a user's device IP to bots.
 
-For this feature, configure a DNS name such as `ip.your-domain.example` with a valid HTTPS certificate, then set `IP_CAPTURE_BASE_URL=https://ip.your-domain.example` and `IP_CAPTURE_TRUST_PROXY=true` in `.env`. Configure your HTTPS reverse proxy to forward the `/my-ip/` path to `http://127.0.0.1:18080` and overwrite the client address header:
+For `ip.dabe27.ir`:
 
-```nginx
-location /my-ip/ {
-    proxy_pass http://127.0.0.1:18080;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-Proto https;
-}
-```
+1. In Cloudflare, go to **Networking → Tunnels** and create a remotely-managed tunnel named `vexora-ip`.
+2. Select Docker as the connector environment to reveal the tunnel token. Copy the token, but do not paste it into chat or GitHub.
+3. In the Cloudflare DNS page, remove only the old `A` record for host `ip` if it is still present. Do not change the root domain, `www`, mail, or other records.
+4. In the tunnel's **Routes** tab, add a **Published application** route:
+   - Hostname: `ip.dabe27.ir`
+   - Service URL: `http://vexora:8080`
+5. On the VEXORA server, add these values to `.env`:
+   ```dotenv
+   IP_CAPTURE_BASE_URL=https://ip.dabe27.ir
+   IP_CAPTURE_PORT=8080
+   IP_CAPTURE_TRUST_PROXY=true
+   CLOUDFLARE_TUNNEL_TOKEN=PASTE_THE_TOKEN_HERE
+   ```
+   Keep `.env` private (`chmod 600 .env`).
+6. Start the bot and tunnel profile:
+   ```bash
+   docker compose --profile cloudflare-tunnel up -d --build
+   docker compose ps
+   docker compose logs --tail=50 cloudflared vexora
+   ```
 
-Do not expose host port 18080 publicly. It is bound to localhost so only the local reverse proxy can reach it. After changing `.env`, rebuild the container.
-
+Cloudflare Tunnel provides the public HTTPS hostname and forwards requests to the VEXORA container over the private Docker network. No public inbound port needs to be opened for this endpoint. The app trusts the visitor IP header only because the endpoint is reached through the Cloudflare Tunnel; do not expose the container port directly.
 ## Security and privacy
 
 - URL and TLS checks only connect to public destinations. Private, loopback, link-local, reserved and mixed public/private DNS results are blocked.
