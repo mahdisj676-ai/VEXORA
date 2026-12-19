@@ -53,7 +53,7 @@ class IPCapture:
 
         if self.base_url:
             parsed = urlsplit(self.base_url)
-            if parsed.scheme != "https" or not parsed.netloc or parsed.query or parsed.fragment:
+            if parsed.scheme != "https" or not parsed.netloc or parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
                 raise ValueError("IP_CAPTURE_BASE_URL must be a public HTTPS base URL")
 
     @property
@@ -99,11 +99,11 @@ class IPCapture:
         token = request.match_info.get("token", "")
         pending = self._pending.pop(token, None)
         if pending is None or pending[1] <= time.monotonic():
-            return web.Response(
-                status=410,
-                body=b"",
-                headers={"Cache-Control": "no-store"},
-            )
+            headers = {"Cache-Control": "no-store, max-age=0"}
+            if self.bot_username:
+                headers["Location"] = f"https://t.me/{self.bot_username}"
+                return web.Response(status=302, body=b"", headers=headers)
+            return web.Response(status=204, body=b"", headers=headers)
 
         user_id, _expires_at = pending
         try:
