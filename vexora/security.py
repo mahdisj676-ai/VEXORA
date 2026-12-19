@@ -67,9 +67,11 @@ def normalize_public_url(value: str) -> str:
         host = normalize_domain(host)
     path = parts.path or "/"
     from urllib.parse import urlunsplit
-    netloc = host
+    # IPv6 literals must be bracketed when reconstructed as a URL authority.
+    netloc_host = f"[{host}]" if ":" in host else host
+    netloc = netloc_host
     if port:
-        netloc = f"{host}:{port}"
+        netloc = f"{netloc_host}:{port}"
     return urlunsplit((parts.scheme.lower(), netloc, path, parts.query, ""))
 
 
