@@ -1,57 +1,75 @@
 # VEXORA — Network Intelligence Bot
 
-VEXORA is a Telegram-first network lookup and diagnostics bot with a dark, premium-style interface, Persian / English / mixed language modes, and an owner control center.
+VEXORA is a Telegram bot for public network information and safe service diagnostics. It has a persistent, categorized reply menu, Persian / English / mixed language modes, and an owner control center.
 
-## First release
+## Tools
 
-- Public IP intelligence: approximate geolocation, network/ASN/ISP and available risk indicators.
-- Domain intelligence: A, AAAA, CNAME, MX, NS, TXT and CAA DNS records.
-- Safe URL trace: HTTP status, redirect chain and page title. Requests are restricted to public internet destinations; private, loopback, link-local and reserved addresses are blocked.
-- Connectivity test: a short ICMP ping from the machine running VEXORA. This is not a multi-country probe network.
-- Owner controls: overview, recent users, ban, mute, kick-from-bot, unban, unmute, add/remove staff and audit log.
-- SQLite persistence, Docker deployment, colorful Linux installer and CI tests.
+### Lookup
+- Public IP intelligence: approximate geolocation, network, ASN / ISP and provider-reported indicators.
+- Domain DNS: A, AAAA, CNAME, MX, NS, TXT, CAA and SOA records.
+- URL inspector: HTTP status, redirect chain, page title, response time and basic response metadata.
+- Domain registration (RDAP): registry, dates, status and nameservers. Registrant contact details are intentionally excluded.
 
-## Important Telegram limitation
+### Connectivity
+- Ping: a short ICMP test to a public IP or public domain from the VEXORA server.
+- Reverse DNS: PTR records for public IP addresses.
+- Website status: HTTP status, redirects and response time for a public website.
 
-A Telegram bot cannot physically remove a user from a private bot conversation or force them to leave the bot. In VEXORA, **Ban** and **Kick** revoke access to the bot; **Mute** silently ignores the user's messages until the restriction expires. Kicking someone from a Telegram group is a different operation and requires the bot to be an administrator in that group.
+### Web security
+- Security headers: checks common response headers such as HSTS, CSP, X-Content-Type-Options, X-Frame-Options, Referrer-Policy and Permissions-Policy.
+- TLS certificate: verifies the public TLS certificate and displays validity dates, issuer, protocol and cipher.
+- Mail DNS audit: checks public MX, SPF and DMARC records.
 
-Telegram does not let bots choose arbitrary inline-button background colors. VEXORA uses emoji, clean layouts and concise labels; the shell installer uses ANSI colors.
+These are public-information and passive configuration checks. They do not perform port scans, exploit tests, credential collection, private-person lookup or network intrusion. Missing security headers alone do not prove that a website is vulnerable.
+
+## Telegram interface
+
+- `/start` — open the categorized VEXORA menu.
+- `/help` — show the tool guide.
+- `/id` — display your numeric Telegram user ID.
+- `/owner` — open the owner console for authorized staff.
+
+The menu stays available at the bottom of the chat. Selecting a category opens its submenu. Messages and lookup results remain in the conversation; VEXORA does not delete the user's chat history to make the interface look clean.
+
+Telegram clients choose how to render reply-keyboard buttons. VEXORA uses the supported primary, success and danger styles, but the exact appearance can vary by Telegram client and theme.
+
+## Owner controls
+
+The owner console includes system overview, recent users, staff directory, audit log, ban, mute, kick-from-bot, unban, unmute, grant admin and revoke admin.
+
+A Telegram bot cannot physically remove a user from a private bot conversation. In VEXORA, Ban and Kick revoke access to the bot; Mute ignores the user's messages until the restriction expires.
 
 ## Setup
 
 1. Create a Telegram bot with BotFather and copy its token.
-2. Get your numeric Telegram user ID and place it in OWNER_IDS.
+2. Get your numeric Telegram user ID and place it in `OWNER_IDS`.
 3. On Ubuntu, clone this repository and run:
 
+    ```bash
     chmod +x install.sh
     ./install.sh
+    ```
 
-The installer creates .env, builds the Docker image and starts the bot. It hides the bot token while you type and does not publish secrets to GitHub. For the interactive server console, run bash manage.sh.
+The installer creates a private `.env` file, hides the token while typing and starts the Docker container. It does not publish secrets to GitHub. For the interactive server console, run `bash manage.sh`.
 
-For manual setup, copy .env.example to .env, fill BOT_TOKEN and OWNER_IDS, then run:
+For manual setup, copy `.env.example` to `.env`, fill `BOT_TOKEN` and `OWNER_IDS`, then run:
 
+    ```bash
     docker compose up -d --build
+    ```
 
 ## Environment
 
-- BOT_TOKEN: Telegram bot token.
-- OWNER_IDS: comma-separated numeric Telegram user IDs. At least one owner is required.
-- DB_PATH: SQLite database path; defaults to /data/vexora.db.
-- LOG_LEVEL: INFO by default.
+- `BOT_TOKEN`: Telegram bot token.
+- `OWNER_IDS`: comma-separated numeric Telegram user IDs. At least one owner is required.
+- `DB_PATH`: SQLite database path; defaults to `/data/vexora.db`.
+- `LOG_LEVEL`: `INFO` by default.
 
-## Commands
+## Security and privacy
 
-- /start — start the bot and choose language.
-- /owner — open the owner/staff console.
-- /help — show supported lookup formats.
-- /id — display your numeric Telegram user ID.
-
-Send an IP address, domain, or http(s) URL directly to the bot. Use the Ping Test button and enter a public IP or domain for a short connectivity check.
-
-## Safety and privacy
-
-VEXORA is intended for public-information lookup and ordinary diagnostics. It does not perform port scans, exploit checks, credential collection, private-person lookup or network intrusion. Do not use it to test systems without permission. URL inspection applies strict SSRF protections and only follows a small number of redirects. User IDs and moderation audit entries are stored locally; lookup targets are not retained.
-
-## Deployment notes
-
-The container runs as a non-root user and persists its database in the ./data volume. Keep .env private, restrict server access, and back up ./data. Owners are configured through OWNER_IDS; never grant staff access to people you do not trust.
+- URL and TLS checks only connect to public destinations. Private, loopback, link-local, reserved and mixed public/private DNS results are blocked.
+- URL inspection follows a limited redirect chain and validates each destination.
+- RDAP output excludes personal registrant contact fields.
+- Lookup targets are not stored in the database. User IDs, moderation restrictions and audit records are stored locally.
+- The container runs as a non-root user with a read-only root filesystem and a persistent database volume.
+- Keep `.env` private, restrict server access and back up `./data`.
