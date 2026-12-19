@@ -155,6 +155,31 @@ ALL_MENU_BUTTONS = (
 )
 
 
+def _loading_text(frame: int, elapsed: int) -> str:
+    spinner = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")[frame % 10]
+    return (
+        "🛰 <b>VEXORA ENGINE</b>\\n"
+        "<code>NETWORK INTELLIGENCE</code>\\n\\n"
+        f"<b>{spinner} ANALYZING TARGET</b>\\n"
+        f"<code>ELAPSED {elapsed:02d}s • LIVE</code>\\n\\n"
+        "<i>Fetching public data and preparing your report…</i>"
+    )
+
+
+async def _animate_loading(status: Message) -> None:
+    started = time.monotonic()
+    frame = 0
+    while True:
+        await asyncio.sleep(0.9)
+        frame += 1
+        elapsed = int(time.monotonic() - started)
+        try:
+            await status.edit_text(_loading_text(frame, elapsed), disable_web_page_preview=True)
+        except Exception as exc:
+            log.debug("Loading animation stopped: %s", type(exc).__name__)
+            return
+
+
 async def _perform_lookup(
     message: Message,
     target: str,
@@ -168,205 +193,245 @@ async def _perform_lookup(
     detected = kind or classify_target(target)
     language = await db.get_language(message.from_user.id)
     staff = await _is_staff(db, message.from_user.id)
-    status = await message.answer(
-        tr(language, "working"),
-        reply_markup=reply_markup or main_keyboard(staff),
-    )
+    markup = reply_markup or main_keyboard(staff)
 
-    await _LOOKUP_SEMAPHORE.acquire()
+    # Never leave a user with an endless loading message while waiting for capacity.
     try:
-        if detected == "ip":
-            result = await ip_lookup(target)
-            lines = [
-                "🌐 <b>VEXORA • IP INTELLIGENCE</b>",
-                f"📍 <b>IP:</b> <code>{_safe(result['ip'])}</code> ({_safe(result['version'])})",
-                f"🌍 <b>Location:</b> {_safe(result['city'])}, {_safe(result['region'])}, {_safe(result['country'])}",
-                f"🧭 <b>Continent:</b> {_safe(result['continent'])}",
-                f"🕒 <b>Timezone:</b> {_safe(result['timezone'])}",
-                f"🏢 <b>ISP:</b> {_safe(result['isp'])}",
-                f"🏷 <b>Organization:</b> {_safe(result['org'])}",
-                f"🔢 <b>ASN:</b> {_safe(result['asn'])}",
-                "",
-                "<b>Provider-reported indicators:</b>",
-                f"VPN: {_yes_no(result['vpn'])}  •  Proxy: {_yes_no(result['proxy'])}",
-                f"Tor: {_yes_no(result['tor'])}  •  Hosting: {_yes_no(result['hosting'])}",
-                "",
-                "<i>Geolocation is approximate and provider-dependent.</i>",
-            ]
-            if result.get("latitude") is not None and result.get("longitude") is not None:
-                lines.insert(4, f"🗺 <b>Coordinates:</b> <code>{_safe(result['latitude'])}, {_safe(result['longitude'])}</code>")
-            output = "\n".join(lines)
+        await asyncio.wait_for(_LOOKUP_SEMAPHORE.acquire(), timeout=1.25)
+    except asyncio.TimeoutError:
+        await message.answer(
+            "⚠️ <b>VEXORA is busy</b>\\nAnother batch of checks is running. Please retry in a few seconds.",
+            reply_markup=markup,
+        )
+        return
 
-        elif detected == "domain":
-            domain = target.strip()
-            result = await domain_lookup(domain)
-            lines = [f"🧬 <b>VEXORA • DOMAIN DNS</b>", f"🎯 <code>{_safe(domain)}</code>"]
-            for record_type, values in result.items():
-                lines.append(f"\n<b>{_safe(record_type)}</b>")
-                if values:
-                    lines.extend(f"• <code>{_safe(value[:130])}</code>" for value in values[:3])
+    loader: asyncio.Task | None = None
+    status: Message | None = None
+    output = ""
+    try:
+        status = await message.answer(
+            _loading_text(0, 0),
+            reply_markup=markup,
+            disable_web_page_preview=True,
+        )
+        loader = asyncio.create_task(_animate_loading(status))
+
+        try:
+            async with asyncio.timeout(18):
+                if detected == "ip":
+                    result = await ip_lookup(target)
+                    lines = [
+                        "🌐 <b>VEXORA • IP INTELLIGENCE</b>",
+                        f"📍 <b>IP:</b> <code>{_safe(result['ip'])}</code> ({_safe(result['version'])})",
+                        f"🌍 <b>Location:</b> {_safe(result['city'])}, {_safe(result['region'])}, {_safe(result['country'])}",
+                        f"🧭 <b>Continent:</b> {_safe(result['continent'])}",
+                        f"🕒 <b>Timezone:</b> {_safe(result['timezone'])}",
+                        f"🏢 <b>ISP:</b> {_safe(result['isp'])}",
+                        f"🏷 <b>Organization:</b> {_safe(result['org'])}",
+                        f"🔢 <b>ASN:</b> {_safe(result['asn'])}",
+                        "",
+                        "<b>Provider-reported indicators:</b>",
+                        f"VPN: {_yes_no(result['vpn'])}  •  Proxy: {_yes_no(result['proxy'])}",
+                        f"Tor: {_yes_no(result['tor'])}  •  Hosting: {_yes_no(result['hosting'])}",
+                        "",
+                        "<i>Geolocation is approximate and provider-dependent.</i>",
+                    ]
+                    if result.get("latitude") is not None and result.get("longitude") is not None:
+                        lines.insert(4, f"🗺 <b>Coordinates:</b> <code>{_safe(result['latitude'])}, {_safe(result['longitude'])}</code>")
+                    output = "\n".join(lines)
+        
+                elif detected == "domain":
+                    domain = target.strip()
+                    result = await domain_lookup(domain)
+                    lines = [f"🧬 <b>VEXORA • DOMAIN DNS</b>", f"🎯 <code>{_safe(domain)}</code>"]
+                    for record_type, values in result.items():
+                        lines.append(f"\n<b>{_safe(record_type)}</b>")
+                        if values:
+                            lines.extend(f"• <code>{_safe(value[:130])}</code>" for value in values[:3])
+                        else:
+                            lines.append("• Not found")
+                    output = "\n".join(lines)
+        
+                elif detected == "url":
+                    result = await url_trace(target)
+                    lines = [
+                        "🔗 <b>VEXORA • URL INSPECTOR</b>",
+                        f"✅ <b>HTTP:</b> <code>{_safe(result['status'])}</code>",
+                        f"🏁 <b>Final URL:</b> <code>{_safe(result['final_url'])}</code>",
+                        f"📄 <b>Page title:</b> {_safe(result['title'])}",
+                        f"📦 <b>Content-Type:</b> {_safe(result['content_type'])}",
+                        f"🖥 <b>Server:</b> {_safe(result['server'])}",
+                        f"↪️ <b>Redirects:</b> {max(0, len(result['chain']) - 1)}",
+                        f"⚡ <b>Response time:</b> {_safe(result['elapsed_ms'])} ms",
+                        "",
+                        "<b>Redirect chain:</b>",
+                    ]
+                    for index, hop in enumerate(result["chain"], start=1):
+                        lines.append(f"{index}. <code>{_safe(hop['status'])}</code> {_safe(hop['url'])}")
+                    lines.append("\n<i>Only public HTTP/HTTPS destinations are requested; private and reserved destinations are blocked.</i>")
+                    output = "\n".join(lines)
+        
+                elif detected == "ping":
+                    result = await ping_test(target)
+                    output = (
+                        "📡 <b>VEXORA • PING TEST</b>\n"
+                        f"🎯 <b>Target:</b> <code>{_safe(result['target'])}</code>\n"
+                        f"🌐 <b>Resolved IP:</b> <code>{_safe(result['resolved_ip'])}</code>\n"
+                        f"📉 <b>Packet loss:</b> {_safe(result['packet_loss'])}\n"
+                        f"⚡ <b>Min / Avg / Max:</b> <code>{_safe(result['min_ms'])} / {_safe(result['avg_ms'])} / {_safe(result['max_ms'])}</code> ms\n"
+                        "📍 <b>Probe:</b> VEXORA server region\n"
+                        "<i>One probe location; not a global measurement network.</i>"
+                    )
+        
+                elif detected == "rdap":
+                    result = await whois_lookup(target)
+                    events = result["events"]
+                    lines = [
+                        "📇 <b>VEXORA • DOMAIN RDAP</b>",
+                        f"🌐 <b>Domain:</b> <code>{_safe(result['domain'])}</code>",
+                        f"🆔 <b>Registry handle:</b> <code>{_safe(result['handle'])}</code>",
+                        f"🔐 <b>DNSSEC delegation:</b> {_yes_no(result['dnssec'])}",
+                        "",
+                        "<b>Registration dates:</b>",
+                        f"• Registered: {_safe(events.get('registration'))}",
+                        f"• Expires: {_safe(events.get('expiration'))}",
+                        f"• Last changed: {_safe(events.get('last changed'))}",
+                        "",
+                        "<b>Domain status:</b>",
+                    ]
+                    lines.extend(f"• {_safe(item)}" for item in result["status"][:8] or ["Not reported"])
+                    lines.append("\n<b>Name servers:</b>")
+                    lines.extend(f"• <code>{_safe(item)}</code>" for item in result["nameservers"] or ["Not reported"])
+                    lines.append("\n<i>Registrant contact details are not collected or displayed.</i>")
+                    output = "\n".join(lines)
+        
+                elif detected == "reverse":
+                    result = await reverse_dns_lookup(target)
+                    lines = [
+                        "↩️ <b>VEXORA • REVERSE DNS</b>",
+                        f"🎯 <b>IP:</b> <code>{_safe(result['ip'])}</code>",
+                        "",
+                        "<b>PTR records:</b>",
+                    ]
+                    lines.extend(f"• <code>{_safe(name)}</code>" for name in result["ptr"] or ["No PTR record found"])
+                    output = "\n".join(lines)
+        
+                elif detected == "status":
+                    result = await website_status_check(target)
+                    output = (
+                        "🟢 <b>VEXORA • WEBSITE STATUS</b>\n"
+                        f"🌐 <b>Final URL:</b> <code>{_safe(result['final_url'])}</code>\n"
+                        f"📶 <b>HTTP status:</b> <code>{_safe(result['status'])}</code>\n"
+                        f"⚡ <b>Response:</b> {_safe(result['elapsed_ms'])} ms\n"
+                        f"↪️ <b>Redirects:</b> {_safe(result['redirects'])}\n"
+                        f"📦 <b>Content-Type:</b> {_safe(result['content_type'])}\n"
+                        f"🖥 <b>Server:</b> {_safe(result['server'])}\n"
+                        f"📄 <b>Title:</b> {_safe(result['title'])}"
+                    )
+        
+                elif detected == "headers":
+                    result = await security_headers_check(target)
+                    labels = {
+                        "Strict-Transport-Security": "HSTS",
+                        "Content-Security-Policy": "CSP",
+                        "X-Content-Type-Options": "X-Content-Type-Options",
+                        "X-Frame-Options": "X-Frame-Options",
+                        "Referrer-Policy": "Referrer-Policy",
+                        "Permissions-Policy": "Permissions-Policy",
+                    }
+                    lines = [
+                        "🛡 <b>VEXORA • SECURITY HEADERS</b>",
+                        f"🌐 <b>URL:</b> <code>{_safe(result['url'])}</code>",
+                        f"📶 <b>HTTP:</b> <code>{_safe(result['status'])}</code>",
+                        "",
+                        "<b>Detected headers:</b>",
+                    ]
+                    for key, label in labels.items():
+                        value = result["headers"].get(key)
+                        if key == "Strict-Transport-Security" and not result["is_https"]:
+                            detail = "N/A on HTTP"
+                            icon = "ℹ️"
+                        else:
+                            detail = _safe(value[:160]) if value else "Not reported"
+                            icon = "✅" if value else "⚪"
+                        lines.append(f"{icon} <b>{label}:</b> {detail}")
+                    lines.append(
+                        "\n<i>This is a configuration snapshot, not a penetration test. Missing headers do not by themselves prove a vulnerability.</i>"
+                    )
+                    output = "\n".join(lines)
+        
+                elif detected == "tls":
+                    result = await tls_certificate_check(target)
+                    state_text = "✅ Valid now" if result["is_valid_now"] else "⚠️ Not currently valid"
+                    output = (
+                        "🔐 <b>VEXORA • TLS CERTIFICATE</b>\n"
+                        f"🌐 <b>Domain:</b> <code>{_safe(result['domain'])}</code>\n"
+                        f"📜 <b>Certificate:</b> {state_text}\n"
+                        f"🏢 <b>Issuer:</b> {_safe(result['issuer'])}\n"
+                        f"🧾 <b>Subject:</b> {_safe(result['subject'])}\n"
+                        f"🗓 <b>Valid from:</b> {_safe(result['valid_from'])}\n"
+                        f"⏳ <b>Valid until:</b> {_safe(result['valid_until'])}\n"
+                        f"📆 <b>Days remaining:</b> {_safe(result['days_remaining'])}\n"
+                        f"🔒 <b>Protocol:</b> {_safe(result['tls_version'])}\n"
+                        f"⚙️ <b>Cipher:</b> {_safe(result['cipher'])}\n"
+                        f"🧩 <b>SAN:</b> {_safe(', '.join(result['san'][:5]) or 'Not reported')}"
+                    )
+        
+                elif detected == "mail":
+                    result = await mail_dns_audit(target)
+                    checks = result["checks"]
+                    lines = [
+                        "📧 <b>VEXORA • MAIL DNS AUDIT</b>",
+                        f"🌐 <b>Domain:</b> <code>{_safe(result['domain'])}</code>",
+                        "",
+                        f"{'✅' if checks['MX'] else '⚪'} <b>MX:</b> {'Present' if checks['MX'] else 'Not found'}",
+                        f"{'✅' if checks['SPF'] else '⚪'} <b>SPF:</b> {'Present' if checks['SPF'] else 'Not found'}",
+                        f"{'✅' if checks['DMARC'] else '⚪'} <b>DMARC:</b> {'Present' if checks['DMARC'] else 'Not found'}",
+                        "",
+                        "<b>MX records:</b>",
+                    ]
+                    lines.extend(f"• <code>{_safe(item[:190])}</code>" for item in result["mx"][:5] or ["Not reported"])
+                    lines.append("\n<b>SPF:</b>")
+                    lines.extend(f"• <code>{_safe(item[:190])}</code>" for item in result["spf"][:3] or ["Not reported"])
+                    lines.append("\n<b>DMARC:</b>")
+                    lines.extend(f"• <code>{_safe(item[:190])}</code>" for item in result["dmarc"][:3] or ["Not reported"])
+                    lines.append("\n<i>Record presence is not a full email security or deliverability assessment.</i>")
+                    output = "\n".join(lines)
+        
                 else:
-                    lines.append("• Not found")
-            output = "\n".join(lines)
-
-        elif detected == "url":
-            result = await url_trace(target)
-            lines = [
-                "🔗 <b>VEXORA • URL INSPECTOR</b>",
-                f"✅ <b>HTTP:</b> <code>{_safe(result['status'])}</code>",
-                f"🏁 <b>Final URL:</b> <code>{_safe(result['final_url'])}</code>",
-                f"📄 <b>Page title:</b> {_safe(result['title'])}",
-                f"📦 <b>Content-Type:</b> {_safe(result['content_type'])}",
-                f"🖥 <b>Server:</b> {_safe(result['server'])}",
-                f"↪️ <b>Redirects:</b> {max(0, len(result['chain']) - 1)}",
-                f"⚡ <b>Response time:</b> {_safe(result['elapsed_ms'])} ms",
-                "",
-                "<b>Redirect chain:</b>",
-            ]
-            for index, hop in enumerate(result["chain"], start=1):
-                lines.append(f"{index}. <code>{_safe(hop['status'])}</code> {_safe(hop['url'])}")
-            lines.append("\n<i>Only public HTTP/HTTPS destinations are requested; private and reserved destinations are blocked.</i>")
-            output = "\n".join(lines)
-
-        elif detected == "ping":
-            result = await ping_test(target)
+                    output = tr(language, "invalid")
+        except asyncio.TimeoutError:
             output = (
-                "📡 <b>VEXORA • PING TEST</b>\n"
-                f"🎯 <b>Target:</b> <code>{_safe(result['target'])}</code>\n"
-                f"🌐 <b>Resolved IP:</b> <code>{_safe(result['resolved_ip'])}</code>\n"
-                f"📉 <b>Packet loss:</b> {_safe(result['packet_loss'])}\n"
-                f"⚡ <b>Min / Avg / Max:</b> <code>{_safe(result['min_ms'])} / {_safe(result['avg_ms'])} / {_safe(result['max_ms'])}</code> ms\n"
-                "📍 <b>Probe:</b> VEXORA server region\n"
-                "<i>One probe location; not a global measurement network.</i>"
+                "⏱ <b>TIME LIMIT REACHED</b>\\n"
+                "The external service did not respond quickly enough. "
+                "Please retry shortly."
             )
-
-        elif detected == "rdap":
-            result = await whois_lookup(target)
-            events = result["events"]
-            lines = [
-                "📇 <b>VEXORA • DOMAIN RDAP</b>",
-                f"🌐 <b>Domain:</b> <code>{_safe(result['domain'])}</code>",
-                f"🆔 <b>Registry handle:</b> <code>{_safe(result['handle'])}</code>",
-                f"🔐 <b>DNSSEC delegation:</b> {_yes_no(result['dnssec'])}",
-                "",
-                "<b>Registration dates:</b>",
-                f"• Registered: {_safe(events.get('registration'))}",
-                f"• Expires: {_safe(events.get('expiration'))}",
-                f"• Last changed: {_safe(events.get('last changed'))}",
-                "",
-                "<b>Domain status:</b>",
-            ]
-            lines.extend(f"• {_safe(item)}" for item in result["status"][:8] or ["Not reported"])
-            lines.append("\n<b>Name servers:</b>")
-            lines.extend(f"• <code>{_safe(item)}</code>" for item in result["nameservers"] or ["Not reported"])
-            lines.append("\n<i>Registrant contact details are not collected or displayed.</i>")
-            output = "\n".join(lines)
-
-        elif detected == "reverse":
-            result = await reverse_dns_lookup(target)
-            lines = [
-                "↩️ <b>VEXORA • REVERSE DNS</b>",
-                f"🎯 <b>IP:</b> <code>{_safe(result['ip'])}</code>",
-                "",
-                "<b>PTR records:</b>",
-            ]
-            lines.extend(f"• <code>{_safe(name)}</code>" for name in result["ptr"] or ["No PTR record found"])
-            output = "\n".join(lines)
-
-        elif detected == "status":
-            result = await website_status_check(target)
-            output = (
-                "🟢 <b>VEXORA • WEBSITE STATUS</b>\n"
-                f"🌐 <b>Final URL:</b> <code>{_safe(result['final_url'])}</code>\n"
-                f"📶 <b>HTTP status:</b> <code>{_safe(result['status'])}</code>\n"
-                f"⚡ <b>Response:</b> {_safe(result['elapsed_ms'])} ms\n"
-                f"↪️ <b>Redirects:</b> {_safe(result['redirects'])}\n"
-                f"📦 <b>Content-Type:</b> {_safe(result['content_type'])}\n"
-                f"🖥 <b>Server:</b> {_safe(result['server'])}\n"
-                f"📄 <b>Title:</b> {_safe(result['title'])}"
+        except (ValueError, RuntimeError) as exc:
+            output = tr(language, "error", error=_safe(str(exc)[:180]))
+        except Exception as exc:
+            log.warning("Lookup failed for tool %s (%s)", detected, type(exc).__name__)
+            output = tr(
+                language,
+                "error",
+                error="Temporary service error. Please try again later.",
             )
-
-        elif detected == "headers":
-            result = await security_headers_check(target)
-            labels = {
-                "Strict-Transport-Security": "HSTS",
-                "Content-Security-Policy": "CSP",
-                "X-Content-Type-Options": "X-Content-Type-Options",
-                "X-Frame-Options": "X-Frame-Options",
-                "Referrer-Policy": "Referrer-Policy",
-                "Permissions-Policy": "Permissions-Policy",
-            }
-            lines = [
-                "🛡 <b>VEXORA • SECURITY HEADERS</b>",
-                f"🌐 <b>URL:</b> <code>{_safe(result['url'])}</code>",
-                f"📶 <b>HTTP:</b> <code>{_safe(result['status'])}</code>",
-                "",
-                "<b>Detected headers:</b>",
-            ]
-            for key, label in labels.items():
-                value = result["headers"].get(key)
-                if key == "Strict-Transport-Security" and not result["is_https"]:
-                    detail = "N/A on HTTP"
-                    icon = "ℹ️"
-                else:
-                    detail = _safe(value[:160]) if value else "Not reported"
-                    icon = "✅" if value else "⚪"
-                lines.append(f"{icon} <b>{label}:</b> {detail}")
-            lines.append(
-                "\n<i>This is a configuration snapshot, not a penetration test. Missing headers do not by themselves prove a vulnerability.</i>"
-            )
-            output = "\n".join(lines)
-
-        elif detected == "tls":
-            result = await tls_certificate_check(target)
-            state_text = "✅ Valid now" if result["is_valid_now"] else "⚠️ Not currently valid"
-            output = (
-                "🔐 <b>VEXORA • TLS CERTIFICATE</b>\n"
-                f"🌐 <b>Domain:</b> <code>{_safe(result['domain'])}</code>\n"
-                f"📜 <b>Certificate:</b> {state_text}\n"
-                f"🏢 <b>Issuer:</b> {_safe(result['issuer'])}\n"
-                f"🧾 <b>Subject:</b> {_safe(result['subject'])}\n"
-                f"🗓 <b>Valid from:</b> {_safe(result['valid_from'])}\n"
-                f"⏳ <b>Valid until:</b> {_safe(result['valid_until'])}\n"
-                f"📆 <b>Days remaining:</b> {_safe(result['days_remaining'])}\n"
-                f"🔒 <b>Protocol:</b> {_safe(result['tls_version'])}\n"
-                f"⚙️ <b>Cipher:</b> {_safe(result['cipher'])}\n"
-                f"🧩 <b>SAN:</b> {_safe(', '.join(result['san'][:5]) or 'Not reported')}"
-            )
-
-        elif detected == "mail":
-            result = await mail_dns_audit(target)
-            checks = result["checks"]
-            lines = [
-                "📧 <b>VEXORA • MAIL DNS AUDIT</b>",
-                f"🌐 <b>Domain:</b> <code>{_safe(result['domain'])}</code>",
-                "",
-                f"{'✅' if checks['MX'] else '⚪'} <b>MX:</b> {'Present' if checks['MX'] else 'Not found'}",
-                f"{'✅' if checks['SPF'] else '⚪'} <b>SPF:</b> {'Present' if checks['SPF'] else 'Not found'}",
-                f"{'✅' if checks['DMARC'] else '⚪'} <b>DMARC:</b> {'Present' if checks['DMARC'] else 'Not found'}",
-                "",
-                "<b>MX records:</b>",
-            ]
-            lines.extend(f"• <code>{_safe(item[:190])}</code>" for item in result["mx"][:5] or ["Not reported"])
-            lines.append("\n<b>SPF:</b>")
-            lines.extend(f"• <code>{_safe(item[:190])}</code>" for item in result["spf"][:3] or ["Not reported"])
-            lines.append("\n<b>DMARC:</b>")
-            lines.extend(f"• <code>{_safe(item[:190])}</code>" for item in result["dmarc"][:3] or ["Not reported"])
-            lines.append("\n<i>Record presence is not a full email security or deliverability assessment.</i>")
-            output = "\n".join(lines)
-
-        else:
-            output = tr(language, "invalid")
-
-        await status.edit_text(output, disable_web_page_preview=True)
-
-    except (ValueError, RuntimeError) as exc:
-        await status.edit_text(tr(language, "error", error=_safe(str(exc)[:180])))
-    except Exception as exc:
-        log.warning("Lookup failed for tool %s (%s)", detected, type(exc).__name__)
-        await status.edit_text(tr(language, "error", error="Temporary service error. Please try again later."))
     finally:
+        if loader is not None:
+            loader.cancel()
+            try:
+                await loader
+            except asyncio.CancelledError:
+                pass
         _LOOKUP_SEMAPHORE.release()
+
+    if not output:
+        output = "⚠️ <b>Lookup could not be completed.</b>"
+    if status is not None:
+        try:
+            await status.edit_text(output, disable_web_page_preview=True)
+        except Exception as exc:
+            log.warning("Could not update lookup message (%s)", type(exc).__name__)
+            await message.answer(output, reply_markup=markup, disable_web_page_preview=True)
 
 
 async def _show_owner_report(message: Message, db: Database, action: str, is_owner: bool) -> None:
