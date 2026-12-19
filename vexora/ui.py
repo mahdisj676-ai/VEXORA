@@ -1,4 +1,4 @@
-from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
 
 
 # Button labels are kept in one place so handlers and keyboards cannot drift apart.
@@ -233,3 +233,64 @@ def owner_keyboard(is_owner: bool) -> ReplyKeyboardMarkup:
     ]
     rows.append([_button(MAIN_LABELS["home"], "primary")])
     return _reply_keyboard(rows, "VEXORA owner controls")
+
+
+# Group menus are inline and appear only after a command or explicit bot mention.
+GROUP_CATEGORIES = {
+    "lookup": ("🌐 LOOKUP CENTER", "lookup_menu", [
+        ("🌐 IP INTELLIGENCE", "ip"),
+        ("🧬 DOMAIN DNS", "domain"),
+        ("🔗 URL INSPECTOR", "url"),
+        ("📇 WHOIS / RDAP", "rdap"),
+    ]),
+    "connectivity": ("📡 CONNECTIVITY LAB", "connectivity_menu", [
+        ("📡 PING TEST", "ping"),
+        ("↩️ REVERSE DNS", "reverse"),
+        ("🟢 WEBSITE STATUS", "status"),
+    ]),
+    "security": ("🛡 WEB SECURITY", "security_menu", [
+        ("🛡 SECURITY HEADERS", "headers"),
+        ("🔐 TLS CERTIFICATE", "tls"),
+        ("📧 MAIL DNS AUDIT", "mail"),
+    ]),
+    "utilities": ("🧰 UTILITIES", "utilities_menu", [
+        ("🌍 LANGUAGE", "language"),
+        ("📘 HELP", "help"),
+        ("ℹ️ ABOUT", "about"),
+    ]),
+}
+
+
+def group_main_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="🌐 LOOKUP", callback_data="gcat:lookup"),
+            InlineKeyboardButton(text="📡 CONNECTIVITY", callback_data="gcat:connectivity"),
+        ],
+        [
+            InlineKeyboardButton(text="🛡 WEB SECURITY", callback_data="gcat:security"),
+            InlineKeyboardButton(text="🧰 UTILITIES", callback_data="gcat:utilities"),
+        ],
+    ])
+
+
+def group_category_keyboard(category: str) -> InlineKeyboardMarkup:
+    if category not in GROUP_CATEGORIES:
+        category = "utilities"
+    _title, _text_key, items = GROUP_CATEGORIES[category]
+    rows = []
+    for index in range(0, len(items), 2):
+        row = [
+            InlineKeyboardButton(
+                text=items[index][0],
+                callback_data=f"gtool:{items[index][1]}",
+            )
+        ]
+        if index + 1 < len(items):
+            row.append(InlineKeyboardButton(
+                text=items[index + 1][0],
+                callback_data=f"gtool:{items[index + 1][1]}",
+            ))
+        rows.append(row)
+    rows.append([InlineKeyboardButton(text="🏠 MAIN MENU", callback_data="gmenu:home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
