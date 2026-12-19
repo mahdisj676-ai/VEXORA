@@ -21,11 +21,11 @@ log = logging.getLogger("vexora.handlers")
 _last_lookup_at: dict[int, float] = {}
 
 
-async def _lookup_cooldown(message: Message) -> bool:
+async def _lookup_cooldown(message: Message, db: Database) -> bool:
     now = time.monotonic()
     previous = _last_lookup_at.get(message.from_user.id, 0.0)
     if now - previous < 2.5:
-        await message.answer("⏳ Please wait a moment before the next network request.")
+        await _panel_from_message(message, db, "⏳ Please wait a moment before the next network request.", reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
         return True
     _last_lookup_at[message.from_user.id] = now
     return False
@@ -79,18 +79,65 @@ async def _is_staff(db: Database, user_id: int) -> bool:
     return await db.get_role(user_id) in {"owner", "admin"}
 
 
+async def _replace_panel(
+    bot,
+    chat_id: int,
+    db: Database,
+    user_id: int,
+    text: str,
+    reply_markup=None,
+    delete_message: Message | None = None,
+) -> Message:
+    """Keep one tracked dashboard message and move it to the bottom of the chat."""
+    if delete_message is not None:
+        try:
+            await delete_message.delete()
+        except Exception as exc:
+            log.debug("Could not delete incoming message %s: %s", delete_message.message_id, exc)
+
+    previous_id = await db.get_panel_message_id(user_id)
+    if previous_id is not None:
+        try:
+            await bot.delete_message(chat_id=chat_id, message_id=previous_id)
+        except Exception as exc:
+            log.debug("Could not delete previous panel %s: %s", previous_id, exc)
+
+    sent = await bot.send_message(
+        chat_id=chat_id,
+        text=text,
+        reply_markup=reply_markup,
+        disable_web_page_preview=True,
+    )
+    await db.set_panel_message_id(user_id, sent.message_id)
+    return sent
+
+
+async def _panel_from_message(message: Message, db: Database, text: str, reply_markup=None) -> Message:
+    return await _replace_panel(
+        message.bot, message.chat.id, db, message.from_user.id, text,
+        reply_markup=reply_markup, delete_message=message,
+    )
+
+
+async def _panel_from_callback(callback: CallbackQuery, db: Database, text: str, reply_markup=None) -> Message:
+    return await _replace_panel(
+        callback.message.bot, callback.message.chat.id, db, callback.from_user.id, text,
+        reply_markup=reply_markup, delete_message=callback.message,
+    )
+
+
 async def _show_home(message: Message, db: Database, user_id: int) -> None:
     language = await db.get_language(user_id)
     staff = await _is_staff(db, user_id)
-    await message.answer(tr(language, "main"), reply_markup=main_keyboard(staff))
+    await _panel_from_message(message, db, tr(language, "main"), reply_markup=main_keyboard(staff))
 
 
 async def _perform_lookup(message: Message, target: str, db: Database, kind: str | None = None) -> None:
-    if await _lookup_cooldown(message):
+    if await _lookup_cooldown(message, db):
         return
     language = await db.get_language(message.from_user.id)
     detected = kind or classify_target(target)
-    status = await message.answer(tr(language, "working"))
+    status = await _panel_from_message(message, db, tr(language, "working"), reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
     try:
         if detected == "ip":
             result = await ip_lookup(target)
@@ -167,44 +214,35 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         await db.save_user(user.id, user.username, user.first_name)
         language = await db.get_language(user.id)
         role = await db.get_role(user.id)
-        if role in {"owner", "admin"}:
-            await message.answer(
-                tr(language, "owner_title"),
-                reply_markup=owner_keyboard(role == "owner"),
-                disable_web_page_preview=True,
-            )
-            return
-        await message.answer(
-            tr(language, "welcome"),
-            reply_markup=main_keyboard(False),
-            disable_web_page_preview=True,
-        )
+        text = tr(language, "owner_title") if role in {"owner", "admin"} else tr(language, "main")
+        markup = owner_keyboard(role == "owner") if role in {"owner", "admin"} else main_keyboard(False)
+        await _panel_from_message(message, db, text, reply_markup=markup)
 
     @router.message(Command("id"))
     async def id_command(message: Message):
-        await message.answer(f"🪪 Your Telegram ID: <code>{message.from_user.id}</code>")
+        await _panel_from_message(message, db, f"🪪 Your Telegram ID: <code>{message.from_user.id}</code>")
 
     @router.message(Command("help"))
     async def help_command(message: Message):
         language = await db.get_language(message.from_user.id)
-        await message.answer(tr(language, "help"), reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
+        await _panel_from_message(message, db, tr(language, "help"), reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
 
     @router.message(Command("owner"))
     async def owner_command(message: Message, state: FSMContext):
         role = await db.get_role(message.from_user.id)
         language = await db.get_language(message.from_user.id)
         if role not in {"owner", "admin"}:
-            await message.answer(tr(language, "owner_only"))
+            await _panel_from_message(message, db, tr(language, "owner_only"))
             return
         await state.clear()
-        await message.answer(tr(language, "owner_title"), reply_markup=owner_keyboard(role == "owner"))
+        await _panel_from_message(message, db, tr(language, "owner_title"), reply_markup=owner_keyboard(role == "owner"))
 
     @router.callback_query(F.data.startswith("lang:"))
     async def language_callback(callback: CallbackQuery):
         language = callback.data.split(":", 1)[1]
         await db.set_language(callback.from_user.id, language)
         await callback.answer("Language updated")
-        await callback.message.answer(
+        await _panel_from_callback(callback, db, 
             tr(language, "welcome"),
             reply_markup=main_keyboard(await _is_staff(db, callback.from_user.id)),
             disable_web_page_preview=True,
@@ -213,7 +251,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
     @router.callback_query(F.data == "tool:language")
     async def language_menu(callback: CallbackQuery):
         await callback.answer()
-        await callback.message.answer(
+        await _panel_from_callback(callback, db, 
             tr(await db.get_language(callback.from_user.id), "choose_language"),
             reply_markup=language_keyboard(),
         )
@@ -222,7 +260,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
     async def home_callback(callback: CallbackQuery, state: FSMContext):
         await state.clear()
         await callback.answer()
-        await callback.message.answer(
+        await _panel_from_callback(callback, db, 
             tr(await db.get_language(callback.from_user.id), "main"),
             reply_markup=main_keyboard(await _is_staff(db, callback.from_user.id)),
         )
@@ -234,14 +272,14 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         await callback.answer()
         if tool == "ping":
             await state.set_state(PingFlow.wait_target)
-            await callback.message.answer(tr(language, "ask_ping"))
+            await _panel_from_callback(callback, db, tr(language, "ask_ping"), reply_markup=main_keyboard(await _is_staff(db, callback.from_user.id)))
             return
         if tool not in {"ip", "domain", "url"}:
             return
         await state.set_state(LookupFlow.wait_target)
         prompt_key = {"ip": "ask_ip", "domain": "ask_domain", "url": "ask_url"}[tool]
         await state.update_data(lookup_kind=tool)
-        await callback.message.answer(tr(language, prompt_key))
+        await _panel_from_callback(callback, db, tr(language, prompt_key), reply_markup=main_keyboard(await _is_staff(db, callback.from_user.id)))
 
     @router.callback_query(F.data == "owner:panel")
     async def owner_panel(callback: CallbackQuery, state: FSMContext):
@@ -252,7 +290,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
             return
         await state.clear()
         await callback.answer()
-        await callback.message.answer(tr(language, "owner_title"), reply_markup=owner_keyboard(role == "owner"))
+        await _panel_from_callback(callback, db, tr(language, "owner_title"), reply_markup=owner_keyboard(role == "owner"))
 
     @router.callback_query(F.data == "owner:stats")
     async def owner_stats(callback: CallbackQuery):
@@ -271,7 +309,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
             f"🚫 Banned / kicked: <code>{stats['bans']}</code>\n"
             f"🔇 Muted: <code>{stats['mutes']}</code>"
         )
-        await callback.message.answer(text, reply_markup=owner_keyboard(role == "owner"))
+        await _panel_from_callback(callback, db, text, reply_markup=owner_keyboard(role == "owner"))
 
     @router.callback_query(F.data == "owner:users")
     async def owner_users(callback: CallbackQuery):
@@ -291,7 +329,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
                 f"({_safe(username)}) · {_safe(item['language'])}"
             )
         await callback.answer()
-        await callback.message.answer("\n".join(lines), reply_markup=owner_keyboard(role == "owner"))
+        await _panel_from_callback(callback, db, "\n".join(lines), reply_markup=owner_keyboard(role == "owner"))
 
     @router.callback_query(F.data == "owner:staff")
     async def owner_staff(callback: CallbackQuery):
@@ -308,7 +346,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
             username = "@" + item["username"] if item["username"] else "not linked yet"
             lines.append(f"• <code>{item['user_id']}</code> — {_safe(username)} · {_safe(item['first_name'] or 'Unknown')}")
         await callback.answer()
-        await callback.message.answer("\n".join(lines), reply_markup=owner_keyboard(role == "owner"))
+        await _panel_from_callback(callback, db, "\n".join(lines), reply_markup=owner_keyboard(role == "owner"))
 
     @router.callback_query(F.data == "owner:logs")
     async def owner_logs(callback: CallbackQuery):
@@ -330,7 +368,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         if len(lines) == 1:
             lines.append("No admin actions yet.")
         await callback.answer()
-        await callback.message.answer("\n".join(lines), reply_markup=owner_keyboard(role == "owner"))
+        await _panel_from_callback(callback, db, "\n".join(lines), reply_markup=owner_keyboard(role == "owner"))
 
     @router.callback_query(F.data.startswith("mod:"))
     async def moderation_start(callback: CallbackQuery, state: FSMContext):
@@ -355,8 +393,9 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         await state.update_data(admin_action=action)
         await callback.answer()
         extra = "\n\nNote: Kick revokes access to this bot; Telegram bots cannot eject a person from a private bot chat." if action == "kick" else ""
-        await callback.message.answer(
-            f"⚙️ <b>{labels[action]}</b>\n{tr(language, 'admin_prompt')}{extra}"
+        await _panel_from_callback(callback, db, 
+            f"⚙️ <b>{labels[action]}</b>\n{tr(language, 'admin_prompt')}{extra}",
+            reply_markup=owner_keyboard(role == "owner"),
         )
 
     @router.message(AdminFlow.wait_target)
@@ -365,29 +404,29 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         language = await db.get_language(message.from_user.id)
         if role not in {"owner", "admin"}:
             await state.clear()
-            await message.answer(tr(language, "owner_only"))
+            await _panel_from_message(message, db, tr(language, "owner_only"))
             return
         data = await state.get_data()
         action = data.get("admin_action")
         parts = (message.text or "").strip().split(maxsplit=2)
         if not parts or not parts[0].isdigit():
-            await message.answer(tr(language, "bad_user_id"))
+            await _panel_from_message(message, db, tr(language, "bad_user_id"))
             return
         target_id = int(parts[0])
         if target_id <= 0 or target_id > 9_223_372_036_854_775_807:
-            await message.answer(tr(language, "bad_user_id"))
+            await _panel_from_message(message, db, tr(language, "bad_user_id"))
             return
         target_role = await db.get_role(target_id)
         if target_id == message.from_user.id or target_id in owner_ids:
-            await message.answer(tr(language, "staff_protected"))
+            await _panel_from_message(message, db, tr(language, "staff_protected"))
             await state.clear()
             return
         if target_role and role != "owner":
-            await message.answer(tr(language, "staff_protected"))
+            await _panel_from_message(message, db, tr(language, "staff_protected"))
             await state.clear()
             return
         if action in {"add_admin", "remove_admin"} and role != "owner":
-            await message.answer(tr(language, "owner_only"))
+            await _panel_from_message(message, db, tr(language, "owner_only"))
             await state.clear()
             return
 
@@ -395,12 +434,12 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         duration = None
         if action == "mute":
             if len(parts) < 2:
-                await message.answer("Format: <code>USER_ID 2h reason</code> (use 30m, 2h, 7d or perm)")
+                await _panel_from_message(message, db, "Format: <code>USER_ID 2h reason</code> (use 30m, 2h, 7d or perm)")
                 return
             try:
                 duration = parse_duration(parts[1])
             except ValueError as exc:
-                await message.answer(_safe(str(exc)))
+                await _panel_from_message(message, db, _safe(str(exc)))
                 return
             reason = parts[2] if len(parts) > 2 else "No reason supplied"
         else:
@@ -420,14 +459,14 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
                 )
             except Exception:
                 pass
-            await message.answer(tr(language, "done", action=label, user_id=target_id), reply_markup=owner_keyboard(role == "owner"))
+            await _panel_from_message(message, db, tr(language, "done", action=label, user_id=target_id), reply_markup=owner_keyboard(role == "owner"))
             return
 
         if action in {"unban", "unmute"}:
             existing = await db.get_restriction(target_id)
             expected = {"unban": {"ban", "kick"}, "unmute": {"mute"}}[action]
             if not existing or existing["action"] not in expected:
-                await message.answer(tr(language, "not_restricted"), reply_markup=owner_keyboard(role == "owner"))
+                await _panel_from_message(message, db, tr(language, "not_restricted"), reply_markup=owner_keyboard(role == "owner"))
                 return
             await db.clear_restriction(target_id)
             await db.add_audit(message.from_user.id, action, target_id, reason)
@@ -435,28 +474,28 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
                 await message.bot.send_message(target_id, "✅ Your VEXORA access restriction has been removed.")
             except Exception:
                 pass
-            await message.answer(tr(language, "done", action=action.upper(), user_id=target_id), reply_markup=owner_keyboard(role == "owner"))
+            await _panel_from_message(message, db, tr(language, "done", action=action.upper(), user_id=target_id), reply_markup=owner_keyboard(role == "owner"))
             return
 
         if action == "add_admin":
             await db.add_admin(target_id, message.from_user.id)
             await db.add_audit(message.from_user.id, "grant_admin", target_id, reason)
-            await message.answer(tr(language, "admin_granted", user_id=target_id), reply_markup=owner_keyboard(True))
+            await _panel_from_message(message, db, tr(language, "admin_granted", user_id=target_id), reply_markup=owner_keyboard(True))
             return
         if action == "remove_admin":
             await db.remove_admin(target_id)
             await db.add_audit(message.from_user.id, "revoke_admin", target_id, reason)
-            await message.answer(tr(language, "admin_removed", user_id=target_id), reply_markup=owner_keyboard(True))
+            await _panel_from_message(message, db, tr(language, "admin_removed", user_id=target_id), reply_markup=owner_keyboard(True))
             return
 
     @router.message(PingFlow.wait_target)
     async def ping_message(message: Message, state: FSMContext):
-        if await _lookup_cooldown(message):
+        if await _lookup_cooldown(message, db):
             return
         target = (message.text or "").strip()
         await state.clear()
         language = await db.get_language(message.from_user.id)
-        status = await message.answer(tr(language, "working"))
+        status = await _panel_from_message(message, db, tr(language, "working"), reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
         try:
             result = await ping_test(target)
             text = (
@@ -480,13 +519,13 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         await state.clear()
         detected = classify_target(target)
         if kind == "ip" and detected != "ip":
-            await message.answer(tr(await db.get_language(message.from_user.id), "ask_ip"))
+            await _panel_from_message(message, db, tr(await db.get_language(message.from_user.id), "ask_ip"))
             return
         if kind == "domain" and detected != "domain":
-            await message.answer(tr(await db.get_language(message.from_user.id), "ask_domain"))
+            await _panel_from_message(message, db, tr(await db.get_language(message.from_user.id), "ask_domain"))
             return
         if kind == "url" and detected != "url":
-            await message.answer(tr(await db.get_language(message.from_user.id), "ask_url"))
+            await _panel_from_message(message, db, tr(await db.get_language(message.from_user.id), "ask_url"))
             return
         await _perform_lookup(message, target, db, detected)
 
@@ -501,6 +540,6 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
             await _perform_lookup(message, text, db, detected)
             return
         language = await db.get_language(message.from_user.id)
-        await message.answer(tr(language, "invalid"), reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
+        await _panel_from_message(message, db, tr(language, "invalid"), reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
 
     return router
