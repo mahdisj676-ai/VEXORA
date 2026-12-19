@@ -48,7 +48,7 @@ class Settings:
         if ip_capture_base_url:
             from urllib.parse import urlsplit
             base = urlsplit(ip_capture_base_url)
-            if base.scheme != "https" or not base.netloc or base.query or base.fragment:
+            if base.scheme != "https" or not base.netloc or base.path not in {"", "/"} or base.query or base.fragment:
                 raise ValueError("IP_CAPTURE_BASE_URL must be a public HTTPS base URL")
         ip_capture_trust_proxy = os.getenv("IP_CAPTURE_TRUST_PROXY", "false").strip().lower() in {"1", "true", "yes", "on"}
         return cls(
