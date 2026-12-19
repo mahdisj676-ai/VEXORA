@@ -189,13 +189,13 @@ async def _perform_lookup(message: Message, target: str, db: Database, kind: str
             lines.append("\n<i>Only public HTTP/HTTPS destinations are requested. Internal network addresses are blocked.</i>")
             text = "\n".join(lines)
         else:
-            await status.edit_text(tr(language, "invalid"), reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
+            await status.edit_text(tr(language, "invalid"))
             return
-        await status.edit_text(text, reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)), disable_web_page_preview=True)
+        await status.edit_text(text, disable_web_page_preview=True)
     except Exception as exc:
         log.warning("Lookup failed for type %s: %s", detected, exc)
         msg = tr(language, "error", error=_safe(str(exc)[:220]))
-        await status.edit_text(msg, reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
+        await status.edit_text(msg)
 
 
 def _format_timestamp(value: float | None) -> str:
@@ -238,6 +238,186 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
             return
         await state.clear()
         await _panel_from_message(message, db, tr(language, "owner_title"), reply_markup=owner_keyboard(role == "owner"))
+
+    @router.message(F.text.in_({
+        "🌐 IP INTELLIGENCE", "🧬 DOMAIN INTEL", "🔗 URL TRACE",
+        "📡 PING TEST", "🌍 LANGUAGE", "👑 OWNER CONSOLE",
+        "🇮🇷 فارسی", "🇬🇧 English", "🌐 FA + EN",
+        "⬅️ MAIN MENU", "📊 OVERVIEW", "👥 RECENT USERS",
+        "🛡 STAFF LIST", "🧾 AUDIT LOG", "🚫 BAN USER",
+        "🔇 MUTE USER", "👢 KICK FROM BOT", "♻️ UNBAN",
+        "🔊 UNMUTE", "🛡 GRANT ADMIN", "🧹 REVOKE ADMIN",
+    }))
+    async def reply_menu(message: Message, state: FSMContext):
+        selected = (message.text or "").strip()
+        user_id = message.from_user.id
+        await db.save_user(user_id, message.from_user.username, message.from_user.first_name)
+        language = await db.get_language(user_id)
+        role = await db.get_role(user_id)
+        is_staff = role in {"owner", "admin"}
+        is_owner = role == "owner"
+
+        if selected == "⬅️ MAIN MENU":
+            await state.clear()
+            await _panel_from_message(message, db, tr(language, "main"), reply_markup=main_keyboard(is_staff))
+            return
+
+        if selected in {"🇮🇷 فارسی", "🇬🇧 English", "🌐 FA + EN"}:
+            language = {
+                "🇮🇷 فارسی": "fa",
+                "🇬🇧 English": "en",
+                "🌐 FA + EN": "mix",
+            }[selected]
+            await db.set_language(user_id, language)
+            await state.clear()
+            await _panel_from_message(
+                message, db, tr(language, "main"),
+                reply_markup=main_keyboard(is_staff),
+            )
+            return
+
+        if selected == "🌍 LANGUAGE":
+            await state.clear()
+            await _panel_from_message(
+                message, db, tr(language, "choose_language"),
+                reply_markup=language_keyboard(),
+            )
+            return
+
+        tool_prompts = {
+            "🌐 IP INTELLIGENCE": ("ip", "ask_ip"),
+            "🧬 DOMAIN INTEL": ("domain", "ask_domain"),
+            "🔗 URL TRACE": ("url", "ask_url"),
+            "📡 PING TEST": ("ping", "ask_ping"),
+        }
+        if selected in tool_prompts:
+            tool, prompt_key = tool_prompts[selected]
+            await state.clear()
+            if tool == "ping":
+                await state.set_state(PingFlow.wait_target)
+            else:
+                await state.set_state(LookupFlow.wait_target)
+                await state.update_data(lookup_kind=tool)
+            await _panel_from_message(
+                message, db, tr(language, prompt_key),
+                reply_markup=main_keyboard(is_staff),
+            )
+            return
+
+        owner_actions = {
+            "👑 OWNER CONSOLE", "📊 OVERVIEW", "👥 RECENT USERS",
+            "🛡 STAFF LIST", "🧾 AUDIT LOG", "🚫 BAN USER",
+            "🔇 MUTE USER", "👢 KICK FROM BOT", "♻️ UNBAN",
+            "🔊 UNMUTE", "🛡 GRANT ADMIN", "🧹 REVOKE ADMIN",
+        }
+        if selected in owner_actions:
+            if not is_staff:
+                await _panel_from_message(
+                    message, db, tr(language, "owner_only"),
+                    reply_markup=main_keyboard(False),
+                )
+                return
+
+            if selected == "👑 OWNER CONSOLE":
+                await state.clear()
+                await _panel_from_message(
+                    message, db, tr(language, "owner_title"),
+                    reply_markup=owner_keyboard(is_owner),
+                )
+                return
+
+            if selected == "📊 OVERVIEW":
+                stats = await db.counts()
+                text = (
+                    "📊 <b>VEXORA SYSTEM OVERVIEW</b>\\n\\n"
+                    f"👥 Users: <code>{stats['users']}</code>\\n"
+                    f"🛡 Owners: <code>{stats['owners']}</code>\\n"
+                    f"🔧 Admins: <code>{stats['admins']}</code>\\n"
+                    f"🚫 Banned / kicked: <code>{stats['bans']}</code>\\n"
+                    f"🔇 Muted: <code>{stats['mutes']}</code>"
+                )
+                await _panel_from_message(message, db, text, reply_markup=owner_keyboard(is_owner))
+                return
+
+            if selected == "👥 RECENT USERS":
+                users = await db.recent_users(15)
+                lines = ["👥 <b>RECENT USERS</b>"]
+                if not users:
+                    lines.append("No users recorded yet.")
+                for item in users:
+                    username = "@" + item["username"] if item["username"] else "no username"
+                    lines.append(
+                        f"• <code>{item['user_id']}</code> — {_safe(item['first_name'])} "
+                        f"({_safe(username)}) · {_safe(item['language'])}"
+                    )
+                await _panel_from_message(message, db, "\\n".join(lines), reply_markup=owner_keyboard(is_owner))
+                return
+
+            if selected == "🛡 STAFF LIST":
+                staff = await db.staff_list()
+                lines = ["🛡 <b>VEXORA STAFF DIRECTORY</b>"]
+                if not staff:
+                    lines.append("No additional admins have been granted access.")
+                for item in staff:
+                    username = "@" + item["username"] if item["username"] else "not linked yet"
+                    lines.append(
+                        f"• <code>{item['user_id']}</code> — {_safe(username)} · "
+                        f"{_safe(item['first_name'] or 'Unknown')}"
+                    )
+                await _panel_from_message(message, db, "\\n".join(lines), reply_markup=owner_keyboard(is_owner))
+                return
+
+            if selected == "🧾 AUDIT LOG":
+                entries = await db.audit_log(15)
+                lines = ["🧾 <b>SECURITY AUDIT LOG</b>"]
+                for item in entries:
+                    stamp = _format_timestamp(item["created_at"])
+                    lines.append(
+                        f"• <code>{item['actor_id']}</code> {_safe(item['action'])} "
+                        f"→ <code>{_safe(item['target_id'])}</code> · {_safe(stamp)}"
+                    )
+                    if item["details"]:
+                        lines.append(f"  <i>{_safe(item['details'])}</i>")
+                if len(lines) == 1:
+                    lines.append("No admin actions yet.")
+                await _panel_from_message(message, db, "\\n".join(lines), reply_markup=owner_keyboard(is_owner))
+                return
+
+            moderation_actions = {
+                "🚫 BAN USER": "ban",
+                "🔇 MUTE USER": "mute",
+                "👢 KICK FROM BOT": "kick",
+                "♻️ UNBAN": "unban",
+                "🔊 UNMUTE": "unmute",
+                "🛡 GRANT ADMIN": "add_admin",
+                "🧹 REVOKE ADMIN": "remove_admin",
+            }
+            action = moderation_actions[selected]
+            if action in {"add_admin", "remove_admin"} and not is_owner:
+                await _panel_from_message(
+                    message, db, tr(language, "owner_only"),
+                    reply_markup=owner_keyboard(False),
+                )
+                return
+            labels = {
+                "ban": "BAN", "mute": "MUTE", "kick": "KICK FROM BOT",
+                "unban": "UNBAN", "unmute": "UNMUTE",
+                "add_admin": "GRANT ADMIN", "remove_admin": "REVOKE ADMIN",
+            }
+            await state.clear()
+            await state.set_state(AdminFlow.wait_target)
+            await state.update_data(admin_action=action)
+            extra = (
+                "\\n\\nNote: Kick revokes access to this bot; Telegram bots cannot "
+                "eject a person from a private bot chat."
+                if action == "kick" else ""
+            )
+            await _panel_from_message(
+                message, db,
+                f"⚙️ <b>{labels[action]}</b>\\n{tr(language, 'admin_prompt')}{extra}",
+                reply_markup=owner_keyboard(is_owner),
+            )
+            return
 
     @router.callback_query(F.data.startswith("lang:"))
     async def language_callback(callback: CallbackQuery):
@@ -508,9 +688,9 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
                 f"📍 Probe: <i>VEXORA host server</i>\n"
                 "<i>This is a single-region test, not a global probe network.</i>"
             )
-            await status.edit_text(text, reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
+            await status.edit_text(text)
         except Exception as exc:
-            await status.edit_text(tr(language, "error", error=_safe(str(exc)[:220])), reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
+            await status.edit_text(tr(language, "error", error=_safe(str(exc)[:220])))
 
     @router.message(LookupFlow.wait_target)
     async def lookup_message(message: Message, state: FSMContext):
