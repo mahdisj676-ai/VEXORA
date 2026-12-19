@@ -15,6 +15,7 @@ async def test_user_restriction_and_staff_lifecycle(tmp_path):
 
         await db.add_admin(202, 101)
         assert await db.get_role(202) == "admin"
+        assert (await db.staff_list())[0]["user_id"] == 202
         await db.remove_admin(202)
         assert await db.get_role(202) is None
 
