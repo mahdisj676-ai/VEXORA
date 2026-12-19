@@ -232,7 +232,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         role = await db.get_role(message.from_user.id)
         language = await db.get_language(message.from_user.id)
         if role not in {"owner", "admin"}:
-            await _panel_from_message(message, db, tr(language, "owner_only"))
+            await _panel_from_message(message, db, tr(language, "owner_only"), reply_markup=owner_keyboard(role == "owner"))
             return
         await state.clear()
         await _panel_from_message(message, db, tr(language, "owner_title"), reply_markup=owner_keyboard(role == "owner"))
@@ -245,7 +245,6 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         await _panel_from_callback(callback, db, 
             tr(language, "welcome"),
             reply_markup=main_keyboard(await _is_staff(db, callback.from_user.id)),
-            disable_web_page_preview=True,
         )
 
     @router.callback_query(F.data == "tool:language")
@@ -404,29 +403,29 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         language = await db.get_language(message.from_user.id)
         if role not in {"owner", "admin"}:
             await state.clear()
-            await _panel_from_message(message, db, tr(language, "owner_only"))
+            await _panel_from_message(message, db, tr(language, "owner_only"), reply_markup=owner_keyboard(role == "owner"))
             return
         data = await state.get_data()
         action = data.get("admin_action")
         parts = (message.text or "").strip().split(maxsplit=2)
         if not parts or not parts[0].isdigit():
-            await _panel_from_message(message, db, tr(language, "bad_user_id"))
+            await _panel_from_message(message, db, tr(language, "bad_user_id"), reply_markup=owner_keyboard(role == "owner"))
             return
         target_id = int(parts[0])
         if target_id <= 0 or target_id > 9_223_372_036_854_775_807:
-            await _panel_from_message(message, db, tr(language, "bad_user_id"))
+            await _panel_from_message(message, db, tr(language, "bad_user_id"), reply_markup=owner_keyboard(role == "owner"))
             return
         target_role = await db.get_role(target_id)
         if target_id == message.from_user.id or target_id in owner_ids:
-            await _panel_from_message(message, db, tr(language, "staff_protected"))
+            await _panel_from_message(message, db, tr(language, "staff_protected"), reply_markup=owner_keyboard(role == "owner"))
             await state.clear()
             return
         if target_role and role != "owner":
-            await _panel_from_message(message, db, tr(language, "staff_protected"))
+            await _panel_from_message(message, db, tr(language, "staff_protected"), reply_markup=owner_keyboard(role == "owner"))
             await state.clear()
             return
         if action in {"add_admin", "remove_admin"} and role != "owner":
-            await _panel_from_message(message, db, tr(language, "owner_only"))
+            await _panel_from_message(message, db, tr(language, "owner_only"), reply_markup=owner_keyboard(role == "owner"))
             await state.clear()
             return
 
@@ -434,12 +433,12 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         duration = None
         if action == "mute":
             if len(parts) < 2:
-                await _panel_from_message(message, db, "Format: <code>USER_ID 2h reason</code> (use 30m, 2h, 7d or perm)")
+                await _panel_from_message(message, db, "Format: <code>USER_ID 2h reason</code> (use 30m, 2h, 7d or perm)", reply_markup=owner_keyboard(role == "owner"))
                 return
             try:
                 duration = parse_duration(parts[1])
             except ValueError as exc:
-                await _panel_from_message(message, db, _safe(str(exc)))
+                await _panel_from_message(message, db, _safe(str(exc)), reply_markup=owner_keyboard(role == "owner"))
                 return
             reason = parts[2] if len(parts) > 2 else "No reason supplied"
         else:
@@ -519,13 +518,13 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
         await state.clear()
         detected = classify_target(target)
         if kind == "ip" and detected != "ip":
-            await _panel_from_message(message, db, tr(await db.get_language(message.from_user.id), "ask_ip"))
+            await _panel_from_message(message, db, tr(await db.get_language(message.from_user.id), "ask_ip"), reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
             return
         if kind == "domain" and detected != "domain":
-            await _panel_from_message(message, db, tr(await db.get_language(message.from_user.id), "ask_domain"))
+            await _panel_from_message(message, db, tr(await db.get_language(message.from_user.id), "ask_domain"), reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
             return
         if kind == "url" and detected != "url":
-            await _panel_from_message(message, db, tr(await db.get_language(message.from_user.id), "ask_url"))
+            await _panel_from_message(message, db, tr(await db.get_language(message.from_user.id), "ask_url"), reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)))
             return
         await _perform_lookup(message, target, db, detected)
 
