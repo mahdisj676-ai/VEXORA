@@ -100,6 +100,13 @@ def _is_group(message: Message) -> bool:
     return message.chat.type in {ChatType.GROUP, ChatType.SUPERGROUP}
 
 
+def _is_bot_mentioned(text: str, username: str | None) -> bool:
+    if not username:
+        return False
+    pattern = rf"(?<![\\w])@{re.escape(username)}(?![\\w])"
+    return re.search(pattern, text or "", re.IGNORECASE) is not None
+
+
 def _main_menu_markup(message: Message, is_staff: bool = False):
     return group_main_keyboard() if _is_group(message) else main_keyboard(is_staff)
 
@@ -730,13 +737,12 @@ def build_router(
     @router.message(
         F.chat.type.in_({ChatType.GROUP, ChatType.SUPERGROUP}),
         F.text,
+        lambda message: _is_bot_mentioned(message.text or "", bot_username),
     )
     async def group_bot_mention(message: Message, state: FSMContext):
         text = message.text or ""
-        if not bot_username:
-            return
         mention_pattern = re.compile(
-            rf"(?<![\w])@{re.escape(bot_username)}(?![\w])",
+            rf"(?<![\\w])@{re.escape(bot_username or '')}(?![\\w])",
             re.IGNORECASE,
         )
         match = mention_pattern.search(text)
