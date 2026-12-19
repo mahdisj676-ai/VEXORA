@@ -9,6 +9,8 @@ services:
       DB_PATH: /data/vexora.db
     volumes:
       - ./data:/data
+    ports:
+      - "127.0.0.1:${IP_CAPTURE_HOST_PORT:-18080}:8080"
     init: true
     security_opt:
       - no-new-privileges:true
