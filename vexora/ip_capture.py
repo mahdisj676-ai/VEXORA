@@ -4,12 +4,18 @@ import ipaddress
 import logging
 import secrets
 import time
+from collections.abc import Mapping
 from urllib.parse import urlsplit
 
 from aiohttp import web
 from aiogram import Bot
 
 log = logging.getLogger("vexora.ip_capture")
+
+
+def proxy_client_ip(headers: Mapping[str, str]) -> str | None:
+    """Return Cloudflare's visitor IP header, falling back to a trusted local proxy header."""
+    return headers.get("CF-Connecting-IP") or headers.get("X-Real-IP")
 
 
 def resolve_public_client_ip(
@@ -109,7 +115,7 @@ class IPCapture:
         try:
             visitor_ip = resolve_public_client_ip(
                 request.remote,
-                request.headers.get("X-Real-IP"),
+                proxy_client_ip(request.headers),
                 trust_proxy=self.trust_proxy,
             )
             message = (
@@ -122,7 +128,7 @@ class IPCapture:
             message = (
                 "⚠️ <b>MY IP CHECK COULD NOT COMPLETE</b>\n"
                 f"{str(exc)}\n"
-                "Please check that the HTTPS reverse proxy forwards the visitor IP correctly."
+                "Please check that Cloudflare Tunnel forwards the CF-Connecting-IP visitor header correctly."
             )
 
         try:
