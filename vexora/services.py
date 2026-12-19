@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import html
 import ipaddress
+import json
 import re
 import socket
 import ssl
@@ -324,7 +325,15 @@ async def whois_lookup(value: str) -> dict:
                     raise RuntimeError("RDAP service rate limit reached; try again later")
                 if response.status != 200:
                     raise RuntimeError(f"RDAP service returned HTTP {response.status}")
-                payload = await response.json(content_type=None)
+                if response.content_length is not None and response.content_length > 1_000_000:
+                    raise RuntimeError("RDAP response is larger than the allowed limit")
+                raw_payload = await response.content.read(1_000_001)
+                if len(raw_payload) > 1_000_000:
+                    raise RuntimeError("RDAP response is larger than the allowed limit")
+                try:
+                    payload = json.loads(raw_payload.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise RuntimeError("RDAP service returned an invalid response") from exc
                 break
         if payload is None:
             raise RuntimeError("Too many RDAP referrals")
