@@ -1,78 +1,160 @@
 from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 
 
+# Button labels are kept in one place so handlers and keyboards cannot drift apart.
+MAIN_LABELS = {
+    "lookup": "🌐 LOOKUP",
+    "connectivity": "📡 CONNECTIVITY",
+    "security": "🛡 WEB SECURITY",
+    "utilities": "🧰 UTILITIES",
+    "language": "🌍 LANGUAGE",
+    "help": "📘 HELP",
+    "owner": "👑 OWNER CONSOLE",
+    "home": "🏠 MAIN MENU",
+}
+
+LOOKUP_LABELS = {
+    "ip": "🌐 IP INTELLIGENCE",
+    "domain": "🧬 DOMAIN DNS",
+    "url": "🔗 URL INSPECTOR",
+    "rdap": "📇 WHOIS / RDAP",
+}
+
+CONNECTIVITY_LABELS = {
+    "ping": "📡 PING TEST",
+    "reverse": "↩️ REVERSE DNS",
+    "status": "🟢 WEBSITE STATUS",
+}
+
+SECURITY_LABELS = {
+    "headers": "🛡 SECURITY HEADERS",
+    "tls": "🔐 TLS CERTIFICATE",
+    "mail": "📧 MAIL DNS AUDIT",
+}
+
+LANGUAGE_LABELS = {
+    "fa": "🇮🇷 فارسی",
+    "en": "🇬🇧 English",
+    "mix": "🌐 FA + EN",
+}
+
+OWNER_LABELS = {
+    "stats": "📊 OVERVIEW",
+    "users": "👥 RECENT USERS",
+    "staff": "🛡 STAFF DIRECTORY",
+    "logs": "🧾 AUDIT LOG",
+    "ban": "🚫 BAN USER",
+    "mute": "🔇 MUTE USER",
+    "kick": "👢 KICK FROM BOT",
+    "unban": "♻️ UNBAN",
+    "unmute": "🔊 UNMUTE",
+    "add_admin": "🛡 GRANT ADMIN",
+    "remove_admin": "🧹 REVOKE ADMIN",
+}
+
+
 TEXT = {
     "fa": {
-        "welcome": "🛰 <b>VEXORA</b>\n<code>NETWORK INTELLIGENCE PLATFORM</code>\n\nبه پنل هوشمند بررسی شبکه خوش آمدی.\nبرای شروع، یکی از ماژول‌ها را انتخاب کن.",
-        "choose_language": "زبان پنل را انتخاب کن / Choose your interface language",
-        "main": "🛰 <b>VEXORA</b>  <code>CONTROL DECK</code>\n<code>NETWORK INTELLIGENCE • SECURE DIAGNOSTICS</code>\n\nپنل آماده است.\nماژول موردنظرت را از دکمه‌های پایین انتخاب کن.",
+        "welcome": "به <b>VEXORA</b> خوش آمدی.\n<code>NETWORK INTELLIGENCE • SECURE DIAGNOSTICS</code>\n\nماژول موردنظرت را از منوی پایین انتخاب کن. هر بخش ابزارهای خودش را دارد.",
+        "main": "🛰 <b>VEXORA CONTROL DECK</b>\n<code>NETWORK INTELLIGENCE • SECURE DIAGNOSTICS</code>\n\nیک دسته‌بندی را انتخاب کن. ابزارها مرتب و جداگانه داخل هر بخش قرار دارند.",
+        "lookup_menu": "🌐 <b>LOOKUP CENTER</b>\nبررسی اطلاعات عمومی IP، دامنه و لینک.",
+        "connectivity_menu": "📡 <b>CONNECTIVITY LAB</b>\nتست اتصال و بررسی DNS عمومی.",
+        "security_menu": "🛡 <b>WEB SECURITY</b>\nبررسی پیکربندی‌های امنیتی قابل مشاهده از اینترنت.",
+        "utilities_menu": "🧰 <b>UTILITIES</b>\nزبان، راهنما و اطلاعات ربات.",
+        "choose_language": "زبان پنل را انتخاب کن.",
         "ask_ip": "آدرس IP عمومی را بفرست.",
         "ask_domain": "نام دامنه را بفرست؛ مثلاً example.com",
-        "ask_url": "لینک HTTP یا HTTPS را بفرست.",
-        "ask_ping": "یک IP عمومی یا دامنه برای تست Ping بفرست.",
+        "ask_url": "آدرس وب‌سایت یا لینک HTTP/HTTPS را بفرست.",
+        "ask_ping": "یک IP عمومی یا دامنه برای Ping بفرست.",
+        "ask_rdap": "دامنه را برای دریافت اطلاعات ثبت عمومی (RDAP) بفرست.",
+        "ask_reverse": "یک IP عمومی برای Reverse DNS بفرست.",
+        "ask_status": "آدرس وب‌سایت را برای بررسی وضعیت و زمان پاسخ بفرست.",
+        "ask_headers": "دامنه یا لینک HTTPS را برای بررسی هدرهای امنیتی بفرست.",
+        "ask_tls": "نام دامنه را برای بررسی گواهی TLS بفرست.",
+        "ask_mail": "دامنه را برای بررسی رکوردهای ایمیل SPF، DMARC و MX بفرست.",
         "working": "⏳ در حال بررسی امن مقصد...",
-        "invalid": "ورودی شناخته نشد. یک IP عمومی، دامنه یا لینک HTTP/HTTPS بفرست.",
-        "error": "⚠️ بررسی انجام نشد: {error}",
-        "not_allowed": "⛔ دسترسی به این ربات برای حساب شما محدود شده است.",
+        "invalid": "ورودی معتبر نیست. لطفاً IP عمومی، دامنه یا URL صحیح بفرست.",
+        "error": "⚠️ انجام بررسی ممکن نشد: {error}",
         "owner_only": "⛔ این بخش فقط برای مالک یا مدیر مجاز است.",
-        "owner_title": "👑 <b>VEXORA</b>  <code>OWNER CONSOLE</code>\n<code>PRIVILEGED ACCESS • AUDIT ACTIVE</code>\n\nپنل مدیریت آماده است.\nعملیات موردنظرت را از دکمه‌های پایین انتخاب کن.",
-        "admin_prompt": "شناسه عددی تلگرام کاربر را بفرست.\nبرای Mute: <code>USER_ID 2h reason</code> یا <code>USER_ID 1d reason</code>\nبرای اقدامات دیگر: <code>USER_ID reason</code>",
-        "bad_user_id": "شناسه کاربر معتبر نیست. فقط عدد تلگرام را بفرست.",
-        "staff_protected": "این کاربر مالک یا مدیر است؛ فقط مالک اصلی می‌تواند سطح دسترسی مدیر را تغییر دهد.",
+        "owner_title": "👑 <b>VEXORA OWNER CONSOLE</b>\n<code>ADMINISTRATION • AUDIT LOGGING</code>\n\nبخش مدیریتی موردنظرت را از منوی پایین انتخاب کن.",
+        "admin_prompt": "شناسه عددی تلگرام کاربر را بفرست.\nبرای Mute: <code>USER_ID 2h reason</code> یا <code>USER_ID 1d reason</code>\nبرای بقیه عملیات: <code>USER_ID reason</code>",
+        "bad_user_id": "شناسه کاربر معتبر نیست؛ فقط عدد تلگرام را بفرست.",
+        "staff_protected": "این کاربر مالک یا مدیر است؛ تغییر دسترسی او مجاز نیست.",
         "done": "✅ عملیات <b>{action}</b> برای <code>{user_id}</code> ثبت شد.",
         "not_restricted": "برای این کاربر محدودیتی ثبت نشده است.",
         "admin_granted": "✅ دسترسی مدیر داده شد: <code>{user_id}</code>",
         "admin_removed": "✅ دسترسی مدیر برداشته شد: <code>{user_id}</code>",
-        "language_saved": "✅ زبان پنل ذخیره شد.",
-        "help": "📘 <b>راهنمای VEXORA</b>\n\n• IP: اطلاعات عمومی شبکه و ASN\n• Domain: رکوردهای عمومی DNS\n• URL: زنجیره ریدایرکت و وضعیت HTTP\n• Ping: تست کوتاه از همین سرور\n\nاسکن پورت یا دسترسی به شبکه خصوصی انجام نمی‌شود.",
+        "help": "📘 <b>راهنمای VEXORA</b>\n\n🌐 Lookup: اطلاعات عمومی IP، رکوردهای DNS، اطلاعات ثبت دامنه و بررسی URL.\n📡 Connectivity: Ping و Reverse DNS و وضعیت وب‌سایت.\n🛡 Security: هدرهای امنیتی، گواهی TLS و رکوردهای ایمیل.\n\nفقط داده‌های عمومی و بررسی‌های غیرفعال ارائه می‌شوند؛ اسکن پورت، اکسپلویت یا دسترسی به شبکه خصوصی وجود ندارد.",
+        "about": "🛰 <b>VEXORA</b>\nNetwork Intelligence & Safe Diagnostics\n\nساخته‌شده برای بررسی اطلاعات عمومی شبکه و سلامت سرویس‌ها.\nنسخه: 0.2",
+        "rdap_privacy": "اطلاعات تماس اشخاص از پاسخ RDAP نمایش داده نمی‌شود.",
     },
     "en": {
-        "welcome": "🛰 <b>VEXORA</b>\n<code>NETWORK INTELLIGENCE PLATFORM</code>\n\nWelcome to your network intelligence workspace.\nChoose a module to get started.",
-        "choose_language": "Choose your interface language / زبان پنل را انتخاب کن",
-        "main": "🛰 <b>VEXORA</b>  <code>CONTROL DECK</code>\n<code>NETWORK INTELLIGENCE • SECURE DIAGNOSTICS</code>\n\nAll systems ready.\nChoose a module using the buttons below.",
+        "welcome": "Welcome to <b>VEXORA</b>.\n<code>NETWORK INTELLIGENCE • SECURE DIAGNOSTICS</code>\n\nChoose a category from the menu below. Each section has its own focused tools.",
+        "main": "🛰 <b>VEXORA CONTROL DECK</b>\n<code>NETWORK INTELLIGENCE • SECURE DIAGNOSTICS</code>\n\nChoose a category. Tools are grouped into clear sections.",
+        "lookup_menu": "🌐 <b>LOOKUP CENTER</b>\nPublic IP, domain and URL intelligence.",
+        "connectivity_menu": "📡 <b>CONNECTIVITY LAB</b>\nConnectivity tests and public DNS checks.",
+        "security_menu": "🛡 <b>WEB SECURITY</b>\nReview security settings visible from the public internet.",
+        "utilities_menu": "🧰 <b>UTILITIES</b>\nLanguage, help and bot information.",
+        "choose_language": "Choose your interface language.",
         "ask_ip": "Send a public IP address.",
         "ask_domain": "Send a domain name, for example example.com",
-        "ask_url": "Send an HTTP or HTTPS URL.",
-        "ask_ping": "Send a public IP or domain for a short Ping test.",
+        "ask_url": "Send a website address or HTTP/HTTPS URL.",
+        "ask_ping": "Send a public IP or domain for Ping.",
+        "ask_rdap": "Send a domain for public registration data (RDAP).",
+        "ask_reverse": "Send a public IP address for Reverse DNS.",
+        "ask_status": "Send a website address to check status and response time.",
+        "ask_headers": "Send a domain or HTTPS URL for a security header review.",
+        "ask_tls": "Send a domain name to inspect its TLS certificate.",
+        "ask_mail": "Send a domain to review SPF, DMARC and MX records.",
         "working": "⏳ Secure analysis in progress...",
-        "invalid": "Input not recognized. Send a public IP, domain or HTTP/HTTPS URL.",
-        "error": "⚠️ Lookup failed: {error}",
-        "not_allowed": "⛔ Your access to this bot is restricted.",
+        "invalid": "Invalid input. Send a public IP, domain or valid URL.",
+        "error": "⚠️ The check could not be completed: {error}",
         "owner_only": "⛔ This area is for authorized owners and staff only.",
-        "owner_title": "👑 <b>VEXORA</b>  <code>OWNER CONSOLE</code>\n<code>PRIVILEGED ACCESS • AUDIT ACTIVE</code>\n\nControl center ready.\nChoose an action using the buttons below.",
+        "owner_title": "👑 <b>VEXORA OWNER CONSOLE</b>\n<code>ADMINISTRATION • AUDIT LOGGING</code>\n\nChoose an administration section from the menu below.",
         "admin_prompt": "Send the user's numeric Telegram ID.\nFor Mute: <code>USER_ID 2h reason</code> or <code>USER_ID 1d reason</code>\nOther actions: <code>USER_ID reason</code>",
         "bad_user_id": "Invalid user ID. Send a numeric Telegram ID.",
-        "staff_protected": "This user is an owner or staff member. Only the primary owner can change staff access.",
+        "staff_protected": "This user is an owner or staff member. Access changes are blocked.",
         "done": "✅ <b>{action}</b> applied to <code>{user_id}</code>.",
         "not_restricted": "No active restriction was found for this user.",
         "admin_granted": "✅ Admin access granted to <code>{user_id}</code>",
         "admin_removed": "✅ Admin access removed from <code>{user_id}</code>",
-        "language_saved": "✅ Interface language saved.",
-        "help": "📘 <b>VEXORA guide</b>\n\n• IP: public network and ASN information\n• Domain: public DNS records\n• URL: redirect chain and HTTP status\n• Ping: short test from this host\n\nNo port scanning or private-network access is performed.",
+        "help": "📘 <b>VEXORA guide</b>\n\n🌐 Lookup: public IP intelligence, DNS records, domain registration data and URL inspection.\n📡 Connectivity: Ping, Reverse DNS and website status.\n🛡 Security: security headers, TLS certificate and mail DNS records.\n\nOnly public data and passive checks are provided. No port scanning, exploit checks or private-network access.",
+        "about": "🛰 <b>VEXORA</b>\nNetwork Intelligence & Safe Diagnostics\n\nBuilt for public network information and service health checks.\nVersion: 0.2",
+        "rdap_privacy": "Personal contact details are excluded from RDAP output.",
     },
     "mix": {
-        "welcome": "🛰 <b>VEXORA</b> 👋\n<code>NETWORK INTELLIGENCE PLATFORM</code>\n\nبه فضای هوشمند شبکه خوش آمدی.\nیک ماژول را برای شروع انتخاب کن.",
-        "choose_language": "Choose language / زبان پنل را انتخاب کن",
-        "main": "🛰 <b>VEXORA</b>  <code>CONTROL DECK</code>\n<code>NETWORK INTELLIGENCE • SECURE DIAGNOSTICS</code>\n\nپنل آماده است؛ یک Tool از دکمه‌های پایین انتخاب کن.",
-        "ask_ip": "Send a public IP / آدرس IP عمومی را بفرست.",
-        "ask_domain": "Send a domain مثل example.com",
-        "ask_url": "Send an HTTP/HTTPS link.",
-        "ask_ping": "Send public IP / Domain برای Ping Test.",
-        "working": "⏳ Analyzing safely... در حال بررسی",
-        "invalid": "Input نامعتبر است؛ IP عمومی، Domain یا URL بفرست.",
-        "error": "⚠️ Error / خطا: {error}",
-        "not_allowed": "⛔ دسترسی حساب شما به ربات محدود شده است.",
+        "welcome": "به <b>VEXORA</b> خوش آمدی 👋\n<code>NETWORK INTELLIGENCE • SECURE DIAGNOSTICS</code>\n\nیک Category از منوی پایین انتخاب کن؛ ابزارها مرتب و جدا هستند.",
+        "main": "🛰 <b>VEXORA CONTROL DECK</b>\n<code>NETWORK INTELLIGENCE • SECURE DIAGNOSTICS</code>\n\nیک Category انتخاب کن و ابزار موردنظرت را باز کن.",
+        "lookup_menu": "🌐 <b>LOOKUP CENTER</b>\nIP، Domain و URL intelligence.",
+        "connectivity_menu": "📡 <b>CONNECTIVITY LAB</b>\nتست اتصال و DNS عمومی.",
+        "security_menu": "🛡 <b>WEB SECURITY</b>\nبررسی تنظیمات امنیتی سرویس‌های عمومی.",
+        "utilities_menu": "🧰 <b>UTILITIES</b>\nLanguage، راهنما و اطلاعات ربات.",
+        "choose_language": "Choose language / زبان پنل را انتخاب کن.",
+        "ask_ip": "Send public IP / آدرس IP عمومی را بفرست.",
+        "ask_domain": "Send domain مثل example.com",
+        "ask_url": "Send website URL / آدرس وب‌سایت را بفرست.",
+        "ask_ping": "Send public IP یا Domain برای Ping Test.",
+        "ask_rdap": "Send domain برای اطلاعات عمومی RDAP.",
+        "ask_reverse": "Send public IP برای Reverse DNS.",
+        "ask_status": "Send website برای بررسی Status و Response Time.",
+        "ask_headers": "Send domain یا HTTPS URL برای Security Headers.",
+        "ask_tls": "Send domain برای TLS Certificate Check.",
+        "ask_mail": "Send domain برای SPF / DMARC / MX Audit.",
+        "working": "⏳ Secure analysis... در حال بررسی",
+        "invalid": "Input نامعتبر است؛ IP عمومی، Domain یا URL صحیح بفرست.",
+        "error": "⚠️ Check failed / خطا: {error}",
         "owner_only": "⛔ Owner / Admin access required.",
-        "owner_title": "👑 <b>VEXORA</b>  <code>OWNER CONSOLE</code>\n<code>PRIVILEGED ACCESS • AUDIT ACTIVE</code>\n\nپنل مدیریت آماده است؛ یک Admin Action از دکمه‌های پایین انتخاب کن.",
+        "owner_title": "👑 <b>VEXORA OWNER CONSOLE</b>\n<code>ADMINISTRATION • AUDIT LOGGING</code>\n\nیک Admin Section از منوی پایین انتخاب کن.",
         "admin_prompt": "Numeric Telegram user ID را بفرست.\nبرای Mute: <code>USER_ID 2h reason</code>\nبرای بقیه: <code>USER_ID reason</code>",
         "bad_user_id": "Invalid Telegram ID؛ فقط عدد بفرست.",
-        "staff_protected": "این حساب Staff است؛ فقط Primary Owner می‌تواند دسترسی مدیر را تغییر دهد.",
+        "staff_protected": "این حساب Owner / Staff است و تغییر دسترسی آن مجاز نیست.",
         "done": "✅ <b>{action}</b> applied to <code>{user_id}</code>.",
         "not_restricted": "No active restriction / محدودیتی پیدا نشد.",
         "admin_granted": "✅ Admin access granted: <code>{user_id}</code>",
         "admin_removed": "✅ Admin access removed: <code>{user_id}</code>",
-        "language_saved": "✅ Language saved / زبان ذخیره شد.",
-        "help": "📘 <b>VEXORA Guide</b>\n\n• IP: Public network + ASN\n• Domain: DNS records\n• URL: Redirect trace + HTTP status\n• Ping: تست از همین سرور\n\nNo port scanning / بدون اسکن پورت.",
+        "help": "📘 <b>VEXORA Guide</b>\n\n🌐 Lookup: IP، DNS، RDAP و URL.\n📡 Connectivity: Ping، Reverse DNS و Website Status.\n🛡 Security: Security Headers، TLS و Mail DNS Audit.\n\nPassive public checks only؛ بدون Port Scan یا Exploit.",
+        "about": "🛰 <b>VEXORA</b>\nNetwork Intelligence & Safe Diagnostics\nVersion: 0.2",
+        "rdap_privacy": "اطلاعات تماس شخصی از RDAP نمایش داده نمی‌شود.",
     },
 }
 
@@ -86,72 +168,70 @@ def _button(text: str, style: str = "primary") -> KeyboardButton:
     return KeyboardButton(text=text, style=style)
 
 
-def language_keyboard() -> ReplyKeyboardMarkup:
+def _reply_keyboard(rows: list[list[KeyboardButton]], placeholder: str) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
-        keyboard=[[
-            _button("🇮🇷 فارسی", "success"),
-            _button("🇬🇧 English", "primary"),
-            _button("🌐 FA + EN", "primary"),
-        ]],
+        keyboard=rows,
         resize_keyboard=True,
         is_persistent=True,
-        input_field_placeholder="Choose language",
+        one_time_keyboard=False,
+        input_field_placeholder=placeholder,
     )
 
 
 def main_keyboard(is_staff: bool = False) -> ReplyKeyboardMarkup:
     rows = [
-        [_button("🌐 IP INTELLIGENCE", "success")],
-        [
-            _button("🧬 DOMAIN INTEL", "primary"),
-            _button("🔗 URL TRACE", "primary"),
-        ],
-        [
-            _button("📡 PING TEST", "success"),
-            _button("🌍 LANGUAGE", "primary"),
-        ],
+        [_button(MAIN_LABELS["lookup"], "success"), _button(MAIN_LABELS["connectivity"], "primary")],
+        [_button(MAIN_LABELS["security"], "success"), _button(MAIN_LABELS["utilities"], "primary")],
+        [_button(MAIN_LABELS["language"], "primary"), _button(MAIN_LABELS["help"], "primary")],
     ]
     if is_staff:
-        rows.append([_button("👑 OWNER CONSOLE", "success")])
-    return ReplyKeyboardMarkup(
-        keyboard=rows,
-        resize_keyboard=True,
-        is_persistent=True,
-        input_field_placeholder="Select a VEXORA module…",
+        rows.append([_button(MAIN_LABELS["owner"], "success")])
+    return _reply_keyboard(rows, "Choose a VEXORA category…")
+
+
+def category_keyboard(category: str) -> ReplyKeyboardMarkup:
+    catalog = {
+        "lookup": list(LOOKUP_LABELS.values()),
+        "connectivity": list(CONNECTIVITY_LABELS.values()),
+        "security": list(SECURITY_LABELS.values()),
+        "utilities": [MAIN_LABELS["language"], MAIN_LABELS["help"], "ℹ️ ABOUT"],
+    }
+    if category not in catalog:
+        category = "utilities"
+    items = catalog[category]
+    rows = [
+        [_button(items[index], "success" if index == 0 else "primary"),
+         _button(items[index + 1], "primary") if index + 1 < len(items) else _button(MAIN_LABELS["home"])]
+        for index in range(0, len(items), 2)
+    ]
+    rows.append([_button(MAIN_LABELS["home"], "primary")])
+    return _reply_keyboard(rows, f"{category.title()} tools")
+
+
+def language_keyboard() -> ReplyKeyboardMarkup:
+    return _reply_keyboard(
+        [[
+            _button(LANGUAGE_LABELS["fa"], "success"),
+            _button(LANGUAGE_LABELS["en"], "primary"),
+            _button(LANGUAGE_LABELS["mix"], "primary"),
+        ], [_button(MAIN_LABELS["home"], "primary")]],
+        "Choose language",
     )
 
 
 def owner_keyboard(is_owner: bool) -> ReplyKeyboardMarkup:
-    rows = [
-        [
-            _button("📊 OVERVIEW", "success"),
-            _button("👥 RECENT USERS", "primary"),
-        ],
-        [
-            _button("🛡 STAFF LIST", "primary"),
-            _button("🧾 AUDIT LOG", "primary"),
-        ],
-        [
-            _button("🚫 BAN USER", "danger"),
-            _button("🔇 MUTE USER", "danger"),
-        ],
-        [
-            _button("👢 KICK FROM BOT", "danger"),
-            _button("♻️ UNBAN", "success"),
-        ],
-        [_button("🔊 UNMUTE", "success")],
+    labels = [
+        [OWNER_LABELS["stats"], OWNER_LABELS["users"]],
+        [OWNER_LABELS["staff"], OWNER_LABELS["logs"]],
+        [OWNER_LABELS["ban"], OWNER_LABELS["mute"]],
+        [OWNER_LABELS["kick"], OWNER_LABELS["unban"]],
+        [OWNER_LABELS["unmute"]],
     ]
     if is_owner:
-        rows.extend([
-            [
-                _button("🛡 GRANT ADMIN", "success"),
-                _button("🧹 REVOKE ADMIN", "danger"),
-            ],
-        ])
-    rows.append([_button("⬅️ MAIN MENU", "primary")])
-    return ReplyKeyboardMarkup(
-        keyboard=rows,
-        resize_keyboard=True,
-        is_persistent=True,
-        input_field_placeholder="VEXORA owner controls",
-    )
+        labels.append([OWNER_LABELS["add_admin"], OWNER_LABELS["remove_admin"]])
+    rows = [
+        [_button(label, "danger" if label in {OWNER_LABELS["ban"], OWNER_LABELS["mute"], OWNER_LABELS["kick"], OWNER_LABELS["remove_admin"]} else "success" if label in {OWNER_LABELS["stats"], OWNER_LABELS["unban"], OWNER_LABELS["unmute"], OWNER_LABELS["add_admin"]} else "primary") for label in row]
+        for row in labels
+    ]
+    rows.append([_button(MAIN_LABELS["home"], "primary")])
+    return _reply_keyboard(rows, "VEXORA owner controls")
