@@ -1,4 +1,4 @@
-from aiogram.types import ReplyKeyboardMarkup
+from aiogram.types import InlineKeyboardMarkup, ReplyKeyboardMarkup
 
 from vexora.ui import (
     CONNECTIVITY_LABELS,
@@ -69,3 +69,33 @@ def test_language_menu_uses_persistent_reply_keyboard():
     assert "🇮🇷 فارسی" in styles
     assert "🇬🇧 English" in styles
     assert "🌐 FA + EN" in styles
+
+
+def _inline_buttons(markup):
+    assert isinstance(markup, InlineKeyboardMarkup)
+    return {
+        button.text: button.callback_data
+        for row in markup.inline_keyboard
+        for button in row
+    }
+
+
+def test_group_main_menu_is_inline_only():
+    styles = _inline_buttons(group_main_keyboard())
+    assert styles["🌐 LOOKUP"] == "gcat:lookup"
+    assert styles["📡 CONNECTIVITY"] == "gcat:connectivity"
+    assert styles["🛡 WEB SECURITY"] == "gcat:security"
+    assert styles["🧰 UTILITIES"] == "gcat:utilities"
+
+
+def test_group_categories_use_inline_tool_callbacks_and_no_reply_keyboard():
+    styles = _inline_buttons(group_category_keyboard("lookup"))
+    assert styles["🌐 IP INTELLIGENCE"] == "gtool:ip"
+    assert styles["🧬 DOMAIN DNS"] == "gtool:domain"
+    assert styles["🏠 MAIN MENU"] == "gmenu:home"
+
+
+def test_group_language_keyboard_is_inline():
+    styles = _inline_buttons(group_language_keyboard())
+    assert styles["🇮🇷 فارسی"] == "glang:fa"
+    assert styles["🇬🇧 English"] == "glang:en"
