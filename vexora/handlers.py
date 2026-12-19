@@ -300,7 +300,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
             username = "@" + item["username"] if item["username"] else "not linked yet"
             lines.append(f"• <code>{item['user_id']}</code> — {_safe(username)} · {_safe(item['first_name'] or 'Unknown')}")
         await callback.answer()
-        await callback.message.answer("\\n".join(lines), reply_markup=owner_keyboard(role == "owner"))
+        await callback.message.answer("\n".join(lines), reply_markup=owner_keyboard(role == "owner"))
 
     @router.callback_query(F.data == "owner:logs")
     async def owner_logs(callback: CallbackQuery):
