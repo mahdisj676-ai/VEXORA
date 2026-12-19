@@ -767,7 +767,7 @@ def build_router(
         await state.clear()
         language = await db.get_language(message.from_user.id)
         await message.answer(
-            tr(language, "main") + "\\n\\n👋 Select a tool below. "
+            tr(language, "main") + "\n\n👋 Select a tool below. "
             "Then reply to the bot's prompt with the IP, domain or URL.",
             reply_markup=group_main_keyboard(),
             disable_web_page_preview=True,
