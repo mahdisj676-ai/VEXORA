@@ -11,7 +11,7 @@ from aiogram.enums import ChatType
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, Message
 
 from vexora.db import Database
 from vexora.security import classify_target, parse_duration
@@ -204,7 +204,7 @@ async def _perform_lookup(
             for record_type, values in result.items():
                 lines.append(f"\n<b>{_safe(record_type)}</b>")
                 if values:
-                    lines.extend(f"• <code>{_safe(value[:190])}</code>" for value in values[:5])
+                    lines.extend(f"• <code>{_safe(value[:130])}</code>" for value in values[:3])
                 else:
                     lines.append("• Not found")
             output = "\n".join(lines)
@@ -396,7 +396,7 @@ async def _show_owner_report(message: Message, db: Database, action: str, is_own
             lines.append(f"• <code>{item['user_id']}</code> — {_safe(username)} · {_safe(item['first_name'] or 'Unknown')}")
         text = "\n".join(lines)
     else:
-        entries = await db.audit_log(15)
+        entries = await db.audit_log(8)
         lines = ["🧾 <b>SECURITY AUDIT LOG</b>"]
         for item in entries:
             stamp = _format_timestamp(item["created_at"])
@@ -405,7 +405,7 @@ async def _show_owner_report(message: Message, db: Database, action: str, is_own
                 f"→ <code>{_safe(item['target_id'])}</code> · {_safe(stamp)}"
             )
             if item["details"]:
-                lines.append(f"  <i>{_safe(item['details'])}</i>")
+                lines.append(f"  <i>{_safe(item['details'][:120])}</i>")
         if len(lines) == 1:
             lines.append("No admin actions yet.")
         text = "\n".join(lines)
@@ -415,6 +415,7 @@ async def _show_owner_report(message: Message, db: Database, action: str, is_own
 def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
     router = Router(name="vexora")
     router.message.middleware(RestrictionMiddleware(db))
+    router.callback_query.middleware(RestrictionMiddleware(db))
 
     @router.message(CommandStart())
     async def start(message: Message, state: FSMContext):
@@ -706,8 +707,19 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
             return
         detected = classify_target(target)
         if detected not in {"ip", "domain", "url"}:
+            await message.answer(
+                tr(await db.get_language(message.from_user.id), "invalid"),
+                reply_markup=main_keyboard(await _is_staff(db, message.from_user.id)),
+            )
             return
         await db.save_user(message.from_user.id, message.from_user.username, message.from_user.first_name)
         await _perform_lookup(message, target, db, kind=detected)
+
+    @router.callback_query()
+    async def stale_inline_button(callback: CallbackQuery):
+        await callback.answer(
+            "This old button is no longer active. Send /start to open the current VEXORA menu.",
+            show_alert=True,
+        )
 
     return router
