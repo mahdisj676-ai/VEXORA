@@ -329,11 +329,11 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
             if selected == "📊 OVERVIEW":
                 stats = await db.counts()
                 text = (
-                    "📊 <b>VEXORA SYSTEM OVERVIEW</b>\\n\\n"
-                    f"👥 Users: <code>{stats['users']}</code>\\n"
-                    f"🛡 Owners: <code>{stats['owners']}</code>\\n"
-                    f"🔧 Admins: <code>{stats['admins']}</code>\\n"
-                    f"🚫 Banned / kicked: <code>{stats['bans']}</code>\\n"
+                    "📊 <b>VEXORA SYSTEM OVERVIEW</b>\n\n"
+                    f"👥 Users: <code>{stats['users']}</code>\n"
+                    f"🛡 Owners: <code>{stats['owners']}</code>\n"
+                    f"🔧 Admins: <code>{stats['admins']}</code>\n"
+                    f"🚫 Banned / kicked: <code>{stats['bans']}</code>\n"
                     f"🔇 Muted: <code>{stats['mutes']}</code>"
                 )
                 await _panel_from_message(message, db, text, reply_markup=owner_keyboard(is_owner))
@@ -350,7 +350,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
                         f"• <code>{item['user_id']}</code> — {_safe(item['first_name'])} "
                         f"({_safe(username)}) · {_safe(item['language'])}"
                     )
-                await _panel_from_message(message, db, "\\n".join(lines), reply_markup=owner_keyboard(is_owner))
+                await _panel_from_message(message, db, "\n".join(lines), reply_markup=owner_keyboard(is_owner))
                 return
 
             if selected == "🛡 STAFF LIST":
@@ -364,7 +364,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
                         f"• <code>{item['user_id']}</code> — {_safe(username)} · "
                         f"{_safe(item['first_name'] or 'Unknown')}"
                     )
-                await _panel_from_message(message, db, "\\n".join(lines), reply_markup=owner_keyboard(is_owner))
+                await _panel_from_message(message, db, "\n".join(lines), reply_markup=owner_keyboard(is_owner))
                 return
 
             if selected == "🧾 AUDIT LOG":
@@ -380,7 +380,7 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
                         lines.append(f"  <i>{_safe(item['details'])}</i>")
                 if len(lines) == 1:
                     lines.append("No admin actions yet.")
-                await _panel_from_message(message, db, "\\n".join(lines), reply_markup=owner_keyboard(is_owner))
+                await _panel_from_message(message, db, "\n".join(lines), reply_markup=owner_keyboard(is_owner))
                 return
 
             moderation_actions = {
@@ -408,13 +408,13 @@ def build_router(db: Database, owner_ids: frozenset[int]) -> Router:
             await state.set_state(AdminFlow.wait_target)
             await state.update_data(admin_action=action)
             extra = (
-                "\\n\\nNote: Kick revokes access to this bot; Telegram bots cannot "
+                "\n\nNote: Kick revokes access to this bot; Telegram bots cannot "
                 "eject a person from a private bot chat."
                 if action == "kick" else ""
             )
             await _panel_from_message(
                 message, db,
-                f"⚙️ <b>{labels[action]}</b>\\n{tr(language, 'admin_prompt')}{extra}",
+                f"⚙️ <b>{labels[action]}</b>\n{tr(language, 'admin_prompt')}{extra}",
                 reply_markup=owner_keyboard(is_owner),
             )
             return
