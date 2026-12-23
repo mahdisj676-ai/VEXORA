@@ -172,6 +172,7 @@
     <noscript><footer>برای نمایش آی‌پی، جاوااسکریپت مرورگر باید فعال باشد.</footer></noscript>
   </main>
 
+  <script>window.__VEXORA_INITIAL_IP__ = /*__VEXORA_INITIAL_IP__*/;</script>
   <script>
     const ipNode = document.getElementById("ip");
     const statusNode = document.getElementById("status");
@@ -180,6 +181,24 @@
     const refreshButton = document.getElementById("refresh");
     const refreshIcon = document.getElementById("refresh-icon");
     let currentIp = "";
+
+    function showIp(data) {
+      if (!data || !data.ok) {
+        currentIp = "";
+        ipNode.textContent = "قابل دریافت نیست";
+        copyButton.disabled = true;
+        versionNode.hidden = true;
+        statusNode.textContent = data?.message || "دریافت آی‌پی ناموفق بود.";
+        return;
+      }
+
+      currentIp = data.ip;
+      ipNode.textContent = currentIp;
+      versionNode.textContent = data.version;
+      versionNode.hidden = false;
+      copyButton.disabled = false;
+      statusNode.textContent = "آی‌پی با موفقیت شناسایی شد.";
+    }
 
     async function loadIp() {
       refreshButton.disabled = true;
@@ -202,12 +221,7 @@
           throw new Error(data.message || "دریافت آی‌پی ناموفق بود.");
         }
 
-        currentIp = data.ip;
-        ipNode.textContent = currentIp;
-        versionNode.textContent = data.version;
-        versionNode.hidden = false;
-        copyButton.disabled = false;
-        statusNode.textContent = "آی‌پی با موفقیت شناسایی شد.";
+        showIp(data);
       } catch (error) {
         ipNode.textContent = "قابل دریافت نیست";
         statusNode.textContent = error.message || "ارتباط با سرور برقرار نشد؛ دوباره تلاش کن.";
@@ -242,7 +256,10 @@
 
     copyButton.addEventListener("click", copyIp);
     refreshButton.addEventListener("click", loadIp);
-    loadIp();
+
+    // Initial IP is embedded in the HTML response; only manual refreshes
+    // need a separate API request.
+    showIp(window.__VEXORA_INITIAL_IP__);
   </script>
 </body>
 </html>
