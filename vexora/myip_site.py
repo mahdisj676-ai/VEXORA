@@ -1,17 +1,25 @@
 from __future__ import annotations
 
+import asyncio
+import html
 import ipaddress
 import json
 import logging
 import os
 import time
+from collections import deque
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import aiohttp
 from aiohttp import web
 
-STATIC_PAGE = Path(__file__).parent / "static" / "myip.html"
+STATIC_DIR = Path(__file__).parent / "static"
+STATIC_PAGE = STATIC_DIR / "myip.html"
+STATIC_ASSETS = {
+    "myip.v3.css": STATIC_DIR / "myip.v3.css",
+    "myip.v3.js": STATIC_DIR / "myip.v3.js",
+}
 log = logging.getLogger("vexora.myip_site")
 
 
@@ -20,6 +28,21 @@ def _env_bool(name: str, default: bool = False) -> bool:
     if value is None:
         return default
     return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _public_origin(value: str) -> tuple[str, str]:
+    parsed = urlsplit(value.strip().rstrip("/"))
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("PUBLIC_SITE_ORIGIN must be an HTTPS origin without a path")
+    return value.strip().rstrip("/"), parsed.netloc.lower()
 
 
 def visitor_ip(request: web.Request, trust_cloudflare: bool) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
@@ -51,7 +74,7 @@ async def telegram_sender(bot_token: str, chat_id: str, message: str) -> bool:
         return False
 
     url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
-    timeout = aiohttp.ClientTimeout(total=8, connect=4)
+    timeout = aiohttp.ClientTimeout(total=7, connect=3)
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.post(
@@ -72,53 +95,69 @@ async def telegram_sender(bot_token: str, chat_id: str, message: str) -> bool:
 
 
 @web.middleware
-async def privacy_headers(request: web.Request, handler):
+async def security_headers(request: web.Request, handler):
     response = await handler(request)
-    response.headers["Cache-Control"] = "no-store, no-cache, max-age=0, must-revalidate"
-    response.headers["Pragma"] = "no-cache"
+    is_asset = request.path.startswith("/assets/")
+    if is_asset:
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    else:
+        response.headers["Cache-Control"] = "no-store, no-cache, max-age=0, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
-    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
     response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    response.headers["Origin-Agent-Cluster"] = "?1"
+    response.headers["X-DNS-Prefetch-Control"] = "off"
     response.headers["Content-Security-Policy"] = (
         "default-src 'none'; "
-        "style-src 'unsafe-inline'; "
-        "script-src 'unsafe-inline'; "
-        "connect-src 'self'; "
-        "img-src 'self' data:; "
         "base-uri 'none'; "
-        "form-action 'none'; "
-        "frame-ancestors 'none'"
+        "object-src 'none'; "
+        "frame-ancestors 'none'; "
+        "form-action 'self'; "
+        "script-src 'self'; "
+        "style-src 'self'; "
+        "img-src 'self' data:; "
+        "font-src 'self'; "
+        "connect-src 'self'; "
+        "upgrade-insecure-requests"
     )
+    if request.app["trust_cloudflare"]:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
     return response
 
 
 async def home(request: web.Request) -> web.Response:
-    if not STATIC_PAGE.is_file():
-        raise web.HTTPInternalServerError(text="صفحهٔ اصلی سایت پیدا نشد.")
-
+    initial_ip = ""
+    initial_version = ""
+    initial_status = "در حال حاضر امکان تشخیص آی‌پی وجود ندارد."
     try:
         address = visitor_ip(request, request.app["trust_cloudflare"])
-        initial_data = {
-            "ok": True,
-            "ip": address.compressed,
-            "version": f"IPv{address.version}",
-            "can_send_report": request.app["report_enabled"],
-        }
-    except ValueError as exc:
-        initial_data = {
-            "ok": False,
-            "message": str(exc),
-            "can_send_report": request.app["report_enabled"],
-        }
+        initial_ip = address.compressed
+        initial_version = f"IPv{address.version}"
+        initial_status = "آی‌پی عمومی اتصال شما با موفقیت شناسایی شد."
+    except ValueError:
+        pass
 
-    # The IP is embedded in the no-store HTML response; no second initial request.
-    payload = json.dumps(initial_data, ensure_ascii=False)
-    payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
-    html = STATIC_PAGE.read_text(encoding="utf-8").replace(
-        "/*__VEXORA_INITIAL_IP__*/", payload
+    html_page = request.app["html_template"]
+    html_page = html_page.replace("__INITIAL_IP__", html.escape(initial_ip, quote=True))
+    html_page = html_page.replace("__INITIAL_VERSION__", html.escape(initial_version, quote=True))
+    html_page = html_page.replace("__INITIAL_STATUS__", html.escape(initial_status))
+    html_page = html_page.replace(
+        "__REPORT_ENABLED__", "true" if request.app["report_enabled"] else "false"
     )
-    return web.Response(text=html, content_type="text/html", charset="utf-8")
+    return web.Response(text=html_page, content_type="text/html", charset="utf-8")
+
+
+async def static_asset(request: web.Request) -> web.Response:
+    name = request.match_info["name"]
+    path = STATIC_ASSETS.get(name)
+    if path is None or not path.is_file():
+        raise web.HTTPNotFound()
+    return web.FileResponse(path)
 
 
 async def get_ip(request: web.Request) -> web.Response:
@@ -140,31 +179,33 @@ async def send_ip_to_owner(request: web.Request) -> web.Response:
             status=503,
         )
 
-    # Browser fetch POSTs include Origin. Reject cross-origin submissions.
     origin = request.headers.get("Origin", "")
     try:
-        origin_host = urlsplit(origin).netloc.lower()
+        origin_parts = urlsplit(origin)
+        origin_value = f"{origin_parts.scheme}://{origin_parts.netloc}".lower()
     except ValueError:
-        origin_host = ""
-    if not origin_host or origin_host != request.host.lower():
+        origin_value = ""
+
+    expected_origin = request.app["public_origin"].lower()
+    expected_host = request.app["public_host"]
+    sec_fetch_site = request.headers.get("Sec-Fetch-Site", "").lower()
+    if (
+        origin_value != expected_origin
+        or request.host.lower() != expected_host
+        or (sec_fetch_site and sec_fetch_site != "same-origin")
+    ):
         return web.json_response(
             {"ok": False, "message": "درخواست معتبر نیست؛ صفحه را دوباره باز کن."},
             status=403,
         )
 
     if request.content_type != "application/json":
-        return web.json_response(
-            {"ok": False, "message": "درخواست معتبر نیست."},
-            status=415,
-        )
+        return web.json_response({"ok": False, "message": "درخواست معتبر نیست."}, status=415)
 
     try:
         payload = await request.json()
     except (ValueError, json.JSONDecodeError):
-        return web.json_response(
-            {"ok": False, "message": "درخواست معتبر نیست."},
-            status=400,
-        )
+        return web.json_response({"ok": False, "message": "درخواست معتبر نیست."}, status=400)
 
     if not isinstance(payload, dict) or payload.get("consent") is not True:
         return web.json_response(
@@ -177,33 +218,46 @@ async def send_ip_to_owner(request: web.Request) -> web.Response:
     except ValueError as exc:
         return web.json_response({"ok": False, "message": str(exc)}, status=400)
 
-    # Per-public-IP cooldown limits accidental repeated taps and simple spam.
     now = time.monotonic()
-    last_reports = request.app["last_reports"]
-    last_reports = {
-        ip: sent_at for ip, sent_at in last_reports.items()
-        if sent_at > now - 600
-    }
-    request.app["last_reports"] = last_reports
-    last_sent = last_reports.get(address.compressed)
-    if last_sent is not None and now - last_sent < 60:
-        return web.json_response(
-            {"ok": False, "message": "این آی‌پی همین چند لحظهٔ پیش ارسال شده؛ کمی بعد دوباره تلاش کن."},
-            status=429,
-        )
+    ip_key = address.compressed
+    async with request.app["report_lock"]:
+        reports = request.app["last_reports"]
+        cutoff = now - 600
+        for key, sent_at in list(reports.items()):
+            if sent_at <= cutoff:
+                reports.pop(key, None)
 
-    last_reports[address.compressed] = now
+        if ip_key in reports and now - reports[ip_key] < 60:
+            return web.json_response(
+                {"ok": False, "message": "این آی‌پی در ۶۰ ثانیهٔ گذشته ارسال شده است."},
+                status=429,
+            )
+
+        global_reports = request.app["global_reports"]
+        while global_reports and global_reports[0] <= now - 60:
+            global_reports.popleft()
+        if len(global_reports) >= 20:
+            return web.json_response(
+                {"ok": False, "message": "تعداد درخواست‌ها زیاد است؛ کمی بعد دوباره تلاش کن."},
+                status=429,
+            )
+
+        if len(reports) >= 4096:
+            oldest_key = next(iter(reports))
+            reports.pop(oldest_key, None)
+        reports[ip_key] = now
+        global_reports.append(now)
+
     message = (
         "📩 <b>ارسال آی‌پی با رضایت بازدیدکننده</b>\n\n"
-        f"🌐 آی‌پی عمومی: <code>{address.compressed}</code>\n"
+        f"🌐 آی‌پی عمومی: <code>{ip_key}</code>\n"
         f"نوع آدرس: IPv{address.version}\n"
         "منبع: myip.dabe27.ir\n\n"
         "بازدیدکننده با تأیید گزینهٔ رضایت و فشردن دکمه، ارسال این آی‌پی را تأیید کرده است."
     )
 
-    sender = request.app["telegram_sender"]
     try:
-        sent = await sender(
+        sent = await request.app["telegram_sender"](
             request.app["bot_token"],
             request.app["owner_chat_id"],
             message,
@@ -213,8 +267,8 @@ async def send_ip_to_owner(request: web.Request) -> web.Response:
         sent = False
 
     if not sent:
-        # Permit retry after a transient Telegram/API failure.
-        last_reports.pop(address.compressed, None)
+        async with request.app["report_lock"]:
+            request.app["last_reports"].pop(ip_key, None)
         return web.json_response(
             {"ok": False, "message": "ارسال به تلگرام انجام نشد. مالک باید ابتدا ربات VEXORA را Start کرده باشد."},
             status=502,
@@ -235,6 +289,7 @@ def create_app(
     bot_token: str | None = None,
     owner_chat_id: str | None = None,
     sender=None,
+    public_site_origin: str | None = None,
 ) -> web.Application:
     if trust_cloudflare is None:
         trust_cloudflare = _env_bool("IP_CAPTURE_TRUST_PROXY", False)
@@ -243,18 +298,31 @@ def create_app(
         bot_token = os.getenv("BOT_TOKEN", "").strip()
     if owner_chat_id is None:
         owner_chat_id = os.getenv("IP_REPORT_OWNER_ID", "9085965839").strip()
+    if public_site_origin is None:
+        public_site_origin = os.getenv(
+            "PUBLIC_SITE_ORIGIN", "https://myip.dabe27.ir"
+        ).strip()
+
+    normalized_origin, public_host = _public_origin(public_site_origin)
+    template = STATIC_PAGE.read_text(encoding="utf-8")
 
     app = web.Application(
-        middlewares=[privacy_headers],
-        client_max_size=16 * 1024,
+        middlewares=[security_headers],
+        client_max_size=1024,
     )
     app["trust_cloudflare"] = trust_cloudflare
     app["bot_token"] = bot_token
     app["owner_chat_id"] = owner_chat_id
     app["report_enabled"] = bool(bot_token and owner_chat_id.isdigit())
     app["telegram_sender"] = sender or telegram_sender
+    app["public_origin"] = normalized_origin
+    app["public_host"] = public_host
+    app["html_template"] = template
     app["last_reports"] = {}
+    app["global_reports"] = deque()
+    app["report_lock"] = asyncio.Lock()
     app.router.add_get("/", home)
+    app.router.add_get("/assets/{name}", static_asset)
     app.router.add_get("/api/ip", get_ip)
     app.router.add_post("/api/send-to-owner", send_ip_to_owner)
     app.router.add_get("/healthz", health)
@@ -268,4 +336,5 @@ if __name__ == "__main__":
         host="0.0.0.0",
         port=port,
         access_log=None,
+        shutdown_timeout=3,
     )

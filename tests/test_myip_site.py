@@ -3,25 +3,52 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from vexora.myip_site import create_app
 
+ORIGIN = "https://myip.dabe27.ir"
+HOST_HEADERS = {"Host": "myip.dabe27.ir"}
+
 
 @pytest.mark.asyncio
-async def test_home_is_persian_rtl_and_has_no_external_dependencies():
+async def test_home_is_persian_rtl_uses_local_assets_and_embeds_initial_ip():
     client = TestClient(TestServer(create_app(trust_cloudflare=True)))
     await client.start_server()
     try:
         response = await client.get(
             "/",
-            headers={"CF-Connecting-IP": "1.1.1.1"},
+            headers={**HOST_HEADERS, "CF-Connecting-IP": "1.1.1.1"},
         )
         body = await response.text()
         assert response.status == 200
         assert 'lang="fa"' in body
         assert 'dir="rtl"' in body
-        assert "/api/ip" in body
-        assert '"ip": "1.1.1.1", "version": "IPv4"' in body
-        assert '"can_send_report": false' in body
+        assert 'data-ip="1.1.1.1"' in body
+        assert 'data-ip-version="IPv4"' in body
+        assert "/assets/myip.v3.css" in body
+        assert "/assets/myip.v3.js" in body
+        assert "<style>" not in body
+        assert "<script>" not in body
         assert response.headers["Cache-Control"].startswith("no-store")
-        assert "Content-Security-Policy" in response.headers
+        assert "default-src 'none'" in response.headers["Content-Security-Policy"]
+        assert "unsafe-inline" not in response.headers["Content-Security-Policy"]
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert response.headers["Referrer-Policy"] == "no-referrer"
+        assert response.headers["Strict-Transport-Security"] == "max-age=31536000"
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_static_assets_are_cached_and_served_locally():
+    client = TestClient(TestServer(create_app(trust_cloudflare=True)))
+    await client.start_server()
+    try:
+        css = await client.get("/assets/myip.v3.css")
+        js = await client.get("/assets/myip.v3.js")
+        assert css.status == 200
+        assert js.status == 200
+        assert "max-age=31536000" in css.headers["Cache-Control"]
+        assert "immutable" in js.headers["Cache-Control"]
+        assert "fonts.googleapis.com" not in await css.text()
+        assert 'fetch("/api/ip"' in await js.text()
     finally:
         await client.close()
 
@@ -31,41 +58,24 @@ async def test_api_returns_cloudflare_visitor_ip():
     client = TestClient(TestServer(create_app(trust_cloudflare=True)))
     await client.start_server()
     try:
-        response = await client.get(
-            "/api/ip",
-            headers={"CF-Connecting-IP": "1.1.1.1"},
-        )
+        response = await client.get("/api/ip", headers={"CF-Connecting-IP": "1.1.1.1"})
         data = await response.json()
         assert response.status == 200
         assert data == {"ok": True, "ip": "1.1.1.1", "version": "IPv4"}
+        assert response.headers["Cache-Control"].startswith("no-store")
     finally:
         await client.close()
 
 
 @pytest.mark.asyncio
-async def test_api_does_not_guess_visitor_ip_when_trusted_proxy_header_is_missing():
+async def test_api_rejects_missing_or_private_cloudflare_ip():
     client = TestClient(TestServer(create_app(trust_cloudflare=True)))
     await client.start_server()
     try:
-        response = await client.get("/api/ip")
-        data = await response.json()
-        assert response.status == 400
-        assert data["ok"] is False
-        assert "Cloudflare" in data["message"]
-    finally:
-        await client.close()
-
-
-@pytest.mark.asyncio
-async def test_api_rejects_private_or_invalid_forwarded_addresses():
-    client = TestClient(TestServer(create_app(trust_cloudflare=True)))
-    await client.start_server()
-    try:
-        response = await client.get(
-            "/api/ip",
-            headers={"CF-Connecting-IP": "10.0.0.4"},
-        )
-        assert response.status == 400
+        missing = await client.get("/api/ip")
+        private = await client.get("/api/ip", headers={"CF-Connecting-IP": "10.0.0.4"})
+        assert missing.status == 400
+        assert private.status == 400
     finally:
         await client.close()
 
@@ -78,27 +88,13 @@ async def test_health_endpoint():
         response = await client.get("/healthz")
         assert response.status == 200
         assert await response.json() == {"ok": True, "service": "myip-site"}
+        assert response.headers["Cache-Control"].startswith("no-store")
     finally:
         await client.close()
 
 
 @pytest.mark.asyncio
-async def test_home_embeds_error_when_cloudflare_header_is_missing():
-    client = TestClient(TestServer(create_app(trust_cloudflare=True)))
-    await client.start_server()
-    try:
-        response = await client.get("/")
-        body = await response.text()
-        assert response.status == 200
-        assert "سرور نتوانست آی‌پی ارسالی از Cloudflare را تشخیص دهد." in body
-        assert 'window.__VEXORA_INITIAL_IP__ = {"ok": false' in body
-    finally:
-        await client.close()
-
-
-
-@pytest.mark.asyncio
-async def test_ip_is_sent_only_after_explicit_same_origin_consent():
+async def test_send_requires_explicit_same_origin_consent():
     sent = []
 
     async def fake_sender(bot_token, chat_id, message):
@@ -114,11 +110,15 @@ async def test_ip_is_sent_only_after_explicit_same_origin_consent():
     client = TestClient(TestServer(app))
     await client.start_server()
     try:
-        origin = str(client.make_url("/")).rstrip("/")
         response = await client.post(
             "/api/send-to-owner",
             json={"consent": True},
-            headers={"CF-Connecting-IP": "8.8.4.4", "Origin": origin},
+            headers={
+                **HOST_HEADERS,
+                "CF-Connecting-IP": "8.8.4.4",
+                "Origin": ORIGIN,
+                "Sec-Fetch-Site": "same-origin",
+            },
         )
         data = await response.json()
         assert response.status == 200
@@ -132,7 +132,7 @@ async def test_ip_is_sent_only_after_explicit_same_origin_consent():
 
 
 @pytest.mark.asyncio
-async def test_ip_report_is_not_sent_without_consent():
+async def test_send_rejects_missing_consent_and_cross_origin():
     sent = []
 
     async def fake_sender(*args):
@@ -148,58 +148,68 @@ async def test_ip_report_is_not_sent_without_consent():
     client = TestClient(TestServer(app))
     await client.start_server()
     try:
-        origin = str(client.make_url("/")).rstrip("/")
-        response = await client.post(
+        no_consent = await client.post(
             "/api/send-to-owner",
             json={"consent": False},
-            headers={"CF-Connecting-IP": "8.8.4.4", "Origin": origin},
+            headers={**HOST_HEADERS, "CF-Connecting-IP": "8.8.4.4", "Origin": ORIGIN},
         )
-        assert response.status == 400
-        assert sent == []
-    finally:
-        await client.close()
-
-
-@pytest.mark.asyncio
-async def test_ip_report_rejects_cross_origin_request():
-    sent = []
-
-    async def fake_sender(*args):
-        sent.append(args)
-        return True
-
-    app = create_app(
-        trust_cloudflare=True,
-        bot_token="test-token",
-        owner_chat_id="9085965839",
-        sender=fake_sender,
-    )
-    client = TestClient(TestServer(app))
-    await client.start_server()
-    try:
-        response = await client.post(
+        cross_origin = await client.post(
             "/api/send-to-owner",
             json={"consent": True},
             headers={
+                **HOST_HEADERS,
                 "CF-Connecting-IP": "8.8.4.4",
                 "Origin": "https://attacker.example",
             },
         )
-        assert response.status == 403
+        assert no_consent.status == 400
+        assert cross_origin.status == 403
         assert sent == []
     finally:
         await client.close()
 
 
 @pytest.mark.asyncio
-async def test_ip_report_is_disabled_without_bot_token():
+async def test_send_is_rate_limited_per_ip():
+    sent = []
+
+    async def fake_sender(*args):
+        sent.append(args)
+        return True
+
+    app = create_app(
+        trust_cloudflare=True,
+        bot_token="test-token",
+        owner_chat_id="9085965839",
+        sender=fake_sender,
+    )
+    client = TestClient(TestServer(app))
+    await client.start_server()
+    try:
+        headers = {
+            **HOST_HEADERS,
+            "CF-Connecting-IP": "8.8.4.4",
+            "Origin": ORIGIN,
+            "Sec-Fetch-Site": "same-origin",
+        }
+        first = await client.post("/api/send-to-owner", json={"consent": True}, headers=headers)
+        second = await client.post("/api/send-to-owner", json={"consent": True}, headers=headers)
+        assert first.status == 200
+        assert second.status == 429
+        assert len(sent) == 1
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_send_is_disabled_without_bot_token():
     app = create_app(trust_cloudflare=True, bot_token="", owner_chat_id="9085965839")
     client = TestClient(TestServer(app))
     await client.start_server()
     try:
-        response = await client.get("/", headers={"CF-Connecting-IP": "8.8.4.4"})
+        response = await client.get("/", headers={**HOST_HEADERS, "CF-Connecting-IP": "8.8.4.4"})
         body = await response.text()
-        assert "can_send_report" in body
-        assert '"can_send_report": false' in body
+        assert response.status == 200
+        assert 'data-report-enabled="false"' in body
     finally:
         await client.close()
