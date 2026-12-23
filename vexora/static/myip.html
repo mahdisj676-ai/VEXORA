@@ -100,6 +100,21 @@
       font-size: 12px; line-height: 2;
     }
     .notice svg { flex: 0 0 18px; margin-top: 3px; color: var(--green); }
+    .send-box {
+      margin-top: 16px; padding: 18px;
+      border: 1px solid rgba(115,152,255,.22); border-radius: 18px;
+      background: rgba(26,42,68,.58);
+    }
+    .send-title { margin: 0 0 8px; color: #e8f0fc; font-size: 15px; }
+    .send-copy { margin: 0; color: var(--muted); font-size: 12px; line-height: 2; }
+    .recipient { margin-top: 10px; color: #b7c8e0; font-size: 12px; direction: ltr; text-align: right; }
+    .consent {
+      display: flex; align-items: flex-start; gap: 10px; margin-top: 14px;
+      color: #c1ccdc; font-size: 12px; line-height: 1.9; cursor: pointer;
+    }
+    .consent input { width: 18px; height: 18px; flex: 0 0 18px; margin: 2px 0 0; accent-color: #75cdd9; }
+    #send-report { width: 100%; margin-top: 13px; color: #071624; background: linear-gradient(110deg, #70d9c2, #80a7ff); }
+    #send-status { min-height: 22px; margin-top: 9px; color: var(--muted); font-size: 12px; text-align: center; }
     footer { margin-top: 17px; color: #78889f; font-size: 11px; text-align: center; line-height: 2; }
     .spin { animation: spin 1s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
@@ -168,6 +183,18 @@
       </div>
     </section>
 
+    <section id="send-box" class="send-box" hidden aria-labelledby="send-title">
+      <h2 id="send-title" class="send-title">ارسال آی‌پی شما برای مالک</h2>
+      <p class="send-copy">در صورت نیاز می‌توانی آی‌پی عمومی فعلی را مستقیماً به مالک VEXORA بفرستی. این کار اختیاری است.</p>
+      <div class="recipient">گیرنده: @Mahdisrd27 · شناسه: 9085965839</div>
+      <label class="consent" for="send-consent">
+        <input id="send-consent" type="checkbox">
+        <span>آگاهانه تأیید می‌کنم که آی‌پی عمومی فعلی من برای مالک بالا در تلگرام ارسال شود.</span>
+      </label>
+      <button id="send-report" type="button" disabled>ارسال آی‌پی برای مالک</button>
+      <div id="send-status" role="status" aria-live="polite"></div>
+    </section>
+
     <footer>اگر از VPN یا پراکسی استفاده می‌کنی، ممکن است آی‌پی نمایش‌داده‌شده متعلق به همان سرویس باشد.</footer>
     <noscript><footer>برای نمایش آی‌پی، جاوااسکریپت مرورگر باید فعال باشد.</footer></noscript>
   </main>
@@ -180,7 +207,14 @@
     const copyButton = document.getElementById("copy");
     const refreshButton = document.getElementById("refresh");
     const refreshIcon = document.getElementById("refresh-icon");
+    const sendBox = document.getElementById("send-box");
+    const sendConsent = document.getElementById("send-consent");
+    const sendButton = document.getElementById("send-report");
+    const sendStatus = document.getElementById("send-status");
     let currentIp = "";
+    let reportSent = false;
+
+    sendBox.hidden = !window.__VEXORA_INITIAL_IP__?.can_send_report;
 
     function showIp(data) {
       if (!data || !data.ok) {
@@ -188,6 +222,7 @@
         ipNode.textContent = "قابل دریافت نیست";
         copyButton.disabled = true;
         versionNode.hidden = true;
+        sendButton.disabled = true;
         statusNode.textContent = data?.message || "دریافت آی‌پی ناموفق بود.";
         return;
       }
@@ -197,6 +232,7 @@
       versionNode.textContent = data.version;
       versionNode.hidden = false;
       copyButton.disabled = false;
+      sendButton.disabled = !sendConsent.checked || reportSent;
       statusNode.textContent = "آی‌پی با موفقیت شناسایی شد.";
     }
 
@@ -204,6 +240,9 @@
       refreshButton.disabled = true;
       refreshIcon.classList.add("spin");
       copyButton.disabled = true;
+      sendButton.disabled = true;
+      sendStatus.textContent = "";
+      reportSent = false;
       statusNode.textContent = "در حال دریافت آی‌پی عمومی…";
       ipNode.textContent = "…";
       versionNode.hidden = true;
@@ -228,6 +267,35 @@
       } finally {
         refreshButton.disabled = false;
         refreshIcon.classList.remove("spin");
+      }
+    }
+
+    async function sendIpToOwner() {
+      if (!currentIp || !sendConsent.checked || reportSent) return;
+      sendButton.disabled = true;
+      sendStatus.textContent = "در حال ارسال امن به تلگرام…";
+
+      try {
+        const response = await fetch("/api/send-to-owner", {
+          method: "POST",
+          cache: "no-store",
+          credentials: "same-origin",
+          headers: {
+            "Accept": "application/json",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ consent: true })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.ok) {
+          throw new Error(data.message || "ارسال انجام نشد.");
+        }
+        reportSent = true;
+        sendButton.textContent = "آی‌پی ارسال شد ✓";
+        sendStatus.textContent = data.message;
+      } catch (error) {
+        sendStatus.textContent = error.message || "ارسال ناموفق بود؛ دوباره تلاش کن.";
+        sendButton.disabled = !sendConsent.checked || !currentIp;
       }
     }
 
@@ -256,6 +324,11 @@
 
     copyButton.addEventListener("click", copyIp);
     refreshButton.addEventListener("click", loadIp);
+    sendConsent.addEventListener("change", () => {
+      sendButton.disabled = !sendConsent.checked || !currentIp || reportSent;
+      sendStatus.textContent = "";
+    });
+    sendButton.addEventListener("click", sendIpToOwner);
 
     // Initial IP is embedded in the HTML response; only manual refreshes
     // need a separate API request.
