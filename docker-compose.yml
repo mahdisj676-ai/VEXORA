@@ -27,6 +27,8 @@ services:
     restart: unless-stopped
     environment:
       IP_CAPTURE_TRUST_PROXY: ${IP_CAPTURE_TRUST_PROXY:-false}
+      BOT_TOKEN: ${BOT_TOKEN:-}
+      IP_REPORT_OWNER_ID: ${IP_REPORT_OWNER_ID:-9085965839}
     init: true
     security_opt:
       - no-new-privileges:true
