@@ -20,6 +20,22 @@ services:
     tmpfs:
       - /tmp:size=16m,mode=1777
 
+  myip-site:
+    build: .
+    container_name: vexora-myip-site
+    command: ["python", "-m", "vexora.myip_site"]
+    restart: unless-stopped
+    environment:
+      IP_CAPTURE_TRUST_PROXY: ${IP_CAPTURE_TRUST_PROXY:-false}
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+
   cloudflared:
     image: cloudflare/cloudflared:latest
     container_name: vexora-cloudflared
@@ -31,3 +47,4 @@ services:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
     depends_on:
       - vexora
+      - myip-site
