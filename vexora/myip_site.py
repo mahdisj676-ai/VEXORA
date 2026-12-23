@@ -180,10 +180,11 @@ async def send_ip_to_owner(request: web.Request) -> web.Response:
     # Per-public-IP cooldown limits accidental repeated taps and simple spam.
     now = time.monotonic()
     last_reports = request.app["last_reports"]
-    last_reports.update({
-        ip: sent_at for ip, sent_at in list(last_reports.items())
+    last_reports = {
+        ip: sent_at for ip, sent_at in last_reports.items()
         if sent_at > now - 600
-    })
+    }
+    request.app["last_reports"] = last_reports
     last_sent = last_reports.get(address.compressed)
     if last_sent is not None and now - last_sent < 60:
         return web.json_response(
