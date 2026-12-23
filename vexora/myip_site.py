@@ -19,6 +19,8 @@ STATIC_PAGE = STATIC_DIR / "myip.html"
 STATIC_ASSETS = {
     "myip.v3.css": STATIC_DIR / "myip.v3.css",
     "myip.v3.js": STATIC_DIR / "myip.v3.js",
+    "myip.v4.css": STATIC_DIR / "myip.v4.css",
+    "myip.v4.js": STATIC_DIR / "myip.v4.js",
 }
 log = logging.getLogger("vexora.myip_site")
 
