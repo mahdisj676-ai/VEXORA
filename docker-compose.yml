@@ -29,6 +29,7 @@ services:
       IP_CAPTURE_TRUST_PROXY: ${IP_CAPTURE_TRUST_PROXY:-false}
       BOT_TOKEN: ${BOT_TOKEN:-}
       IP_REPORT_OWNER_ID: ${IP_REPORT_OWNER_ID:-9085965839}
+      PUBLIC_SITE_ORIGIN: ${PUBLIC_SITE_ORIGIN:-https://myip.dabe27.ir}
     init: true
     security_opt:
       - no-new-privileges:true
@@ -37,6 +38,19 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=8m,mode=1777
+    pids_limit: 64
+    mem_limit: 128m
+    cpus: 0.50
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2).read()"
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
 
   cloudflared:
     image: cloudflare/cloudflared:latest
