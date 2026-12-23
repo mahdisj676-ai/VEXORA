@@ -113,6 +113,6 @@ Cloudflare Tunnel provides the public HTTPS hostname and forwards requests to th
 - URL inspection follows a limited redirect chain and validates each destination.
 - RDAP output excludes personal registrant contact fields.
 - Lookup targets are not stored in the database. User IDs, moderation restrictions and audit records are stored locally.
-- My IP requests use short-lived, one-time tokens. The detected public IP is sent only to the requesting user's private chat and is not stored by VEXORA.
+- The standalone My IP page displays the visitor's public IP without storing it. It sends that IP to the configured owner only when the visitor explicitly checks the consent box and presses the send button.
 - The container runs as a non-root user with a read-only root filesystem and a persistent database volume.
 - Keep `.env` private, restrict server access and back up `./data`.
