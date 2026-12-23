@@ -9,12 +9,16 @@ async def test_home_is_persian_rtl_and_has_no_external_dependencies():
     client = TestClient(TestServer(create_app(trust_cloudflare=True)))
     await client.start_server()
     try:
-        response = await client.get("/")
+        response = await client.get(
+            "/",
+            headers={"CF-Connecting-IP": "1.1.1.1"},
+        )
         body = await response.text()
         assert response.status == 200
         assert 'lang="fa"' in body
         assert 'dir="rtl"' in body
         assert "/api/ip" in body
+        assert 'window.__VEXORA_INITIAL_IP__ = {"ok": true, "ip": "1.1.1.1", "version": "IPv4"}' in body
         assert response.headers["Cache-Control"].startswith("no-store")
         assert "Content-Security-Policy" in response.headers
     finally:
@@ -73,5 +77,19 @@ async def test_health_endpoint():
         response = await client.get("/healthz")
         assert response.status == 200
         assert await response.json() == {"ok": True, "service": "myip-site"}
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_home_embeds_error_when_cloudflare_header_is_missing():
+    client = TestClient(TestServer(create_app(trust_cloudflare=True)))
+    await client.start_server()
+    try:
+        response = await client.get("/")
+        body = await response.text()
+        assert response.status == 200
+        assert "سرور نتوانست آی‌پی ارسالی از Cloudflare را تشخیص دهد." in body
+        assert 'window.__VEXORA_INITIAL_IP__ = {"ok": false' in body
     finally:
         await client.close()
