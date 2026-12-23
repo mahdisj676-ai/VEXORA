@@ -22,8 +22,8 @@ async def test_home_is_persian_rtl_uses_local_assets_and_embeds_initial_ip():
         assert 'dir="rtl"' in body
         assert 'data-ip="1.1.1.1"' in body
         assert 'data-ip-version="IPv4"' in body
-        assert "/assets/myip.v3.css" in body
-        assert "/assets/myip.v3.js" in body
+        assert "/assets/myip.v4.css" in body
+        assert "/assets/myip.v4.js" in body
         assert "<style>" not in body
         assert "<script>" not in body
         assert response.headers["Cache-Control"].startswith("no-store")
@@ -41,8 +41,8 @@ async def test_static_assets_are_cached_and_served_locally():
     client = TestClient(TestServer(create_app(trust_cloudflare=True)))
     await client.start_server()
     try:
-        css = await client.get("/assets/myip.v3.css")
-        js = await client.get("/assets/myip.v3.js")
+        css = await client.get("/assets/myip.v4.css")
+        js = await client.get("/assets/myip.v4.js")
         assert css.status == 200
         assert js.status == 200
         assert "max-age=31536000" in css.headers["Cache-Control"]
@@ -211,5 +211,31 @@ async def test_send_is_disabled_without_bot_token():
         body = await response.text()
         assert response.status == 200
         assert 'data-report-enabled="false"' in body
+    finally:
+        await client.close()
+
+
+
+@pytest.mark.asyncio
+async def test_ios_compatible_assets_are_available_and_copy_fallback_is_present():
+    client = TestClient(TestServer(create_app(trust_cloudflare=True)))
+    await client.start_server()
+    try:
+        css = await client.get("/assets/myip.v4.css")
+        js = await client.get("/assets/myip.v4.js")
+        html_response = await client.get(
+            "/",
+            headers={**HOST_HEADERS, "CF-Connecting-IP": "2001:4860:4860::8888"},
+        )
+        page = await html_response.text()
+        js_body = await js.text()
+        css_body = await css.text()
+        assert css.status == 200 and js.status == 200
+        assert 'data-ip="2001:4860:4860::8888"' in page
+        assert "100dvh" in css_body
+        assert "safe-area-inset-bottom" in css_body
+        assert "-webkit-backdrop-filter" in css_body
+        assert "function legacyCopy" in js_body
+        assert "setSelectionRange" in js_body
     finally:
         await client.close()
