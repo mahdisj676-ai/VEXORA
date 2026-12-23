@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
 from pathlib import Path
 
@@ -68,7 +69,25 @@ async def privacy_headers(request: web.Request, handler):
 async def home(request: web.Request) -> web.Response:
     if not STATIC_PAGE.is_file():
         raise web.HTTPInternalServerError(text="صفحهٔ اصلی سایت پیدا نشد.")
-    return web.FileResponse(STATIC_PAGE)
+
+    try:
+        address = visitor_ip(request, request.app["trust_cloudflare"])
+        initial_data = {
+            "ok": True,
+            "ip": address.compressed,
+            "version": f"IPv{address.version}",
+        }
+    except ValueError as exc:
+        initial_data = {"ok": False, "message": str(exc)}
+
+    # Embed the visitor IP into this no-store HTML response so the browser
+    # does not need a second network round-trip on the initial page load.
+    payload = json.dumps(initial_data, ensure_ascii=False)
+    payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    html = STATIC_PAGE.read_text(encoding="utf-8").replace(
+        "/*__VEXORA_INITIAL_IP__*/", payload
+    )
+    return web.Response(text=html, content_type="text/html", charset="utf-8")
 
 
 async def get_ip(request: web.Request) -> web.Response:
