@@ -18,7 +18,8 @@ async def test_home_is_persian_rtl_and_has_no_external_dependencies():
         assert 'lang="fa"' in body
         assert 'dir="rtl"' in body
         assert "/api/ip" in body
-        assert 'window.__VEXORA_INITIAL_IP__ = {"ok": true, "ip": "1.1.1.1", "version": "IPv4"}' in body
+        assert '"ip": "1.1.1.1", "version": "IPv4"' in body
+        assert '"can_send_report": false' in body
         assert response.headers["Cache-Control"].startswith("no-store")
         assert "Content-Security-Policy" in response.headers
     finally:
